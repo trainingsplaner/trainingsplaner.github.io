@@ -1942,7 +1942,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '7.12.2026 z15';
+const APP_VERSION = '8.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -1956,8 +1956,23 @@ function upgrade(raw) {
   S.days = E.idealFrom(raw.days, S.prefs);
   S.version = 3;
 }
-function loadLocal() { try { const t = localStorage.getItem(LS); if (t) { const raw = JSON.parse(t); S = merge(E.defaultState(), raw); upgrade(raw); } const a = localStorage.getItem(LSA); if (a) ACTS = JSON.parse(a).map(x => E.normAct(x, S)); } catch (e) { } }
-function saveActsLocal() { try { localStorage.setItem(LSA, JSON.stringify(ACTS)); } catch (e) { } gdSoon(); }
+function loadLocal() { try { const t = localStorage.getItem(LS); if (t) { const raw = JSON.parse(t); S = merge(E.defaultState(), raw); upgrade(raw); } const a = localStorage.getItem(LSA); if (a) { ACTS = JSON.parse(a).map(x => E.normAct(x, S)); if (dedupeActs()) localStorage.setItem(LSA, JSON.stringify(ACTS)); } } catch (e) { } }
+function saveActsLocal() { dedupeActs(); try { localStorage.setItem(LSA, JSON.stringify(ACTS)); } catch (e) { } gdSoon(); }
+/* Eine geplante Einheit kann nur einmal erledigt sein. Schlüssel eines manuellen Eintrags: Tag, Sport, Zeitfenster und Art der Einheit. */
+function planKey(s) { return [s.date, s.sport, s.slotId || s.tz || '', s.subFromType || s.type || ''].join('|'); }
+function dupKey(a) { return !a || !a.manual ? null : a.planKey || [a.date, a.sport, a.planType || '', a.dur, a.tss].join('|'); }   // ältere Einträge ohne planKey: nur bei gleichen Werten doppelt
+/* Doppelte manuelle Einträge (Doppelklick, auf zwei Geräten erledigt markiert) entfernen. Der zuletzt geänderte bleibt –
+   auf allen Geräten derselbe, die übrigen werden als gelöscht vermerkt, damit der Abgleich sie nicht zurückholt. */
+function dedupeActs() {
+  const best = new Map();
+  ACTS.forEach(a => { const k = dupKey(a); if (!k) return; const b = best.get(k); if (!b || (+a.edited || 0) > (+b.edited || 0) || ((+a.edited || 0) === (+b.edited || 0) && a.id > b.id)) best.set(k, a); });
+  const drop = ACTS.filter(a => { const k = dupKey(a); return k && best.get(k) !== a; }).map(a => a.id);
+  if (!drop.length) return 0;
+  const d = new Set(drop); ACTS = ACTS.filter(a => !d.has(a.id));
+  DELETED = DELETED.concat(drop); saveDel();
+  if (!SA && db && COL) drop.forEach(id => db.doc(COL + '/act_' + id).delete().catch(() => { }));
+  return drop.length;
+}
 function save() {
   S.updated = new Date().toISOString();
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
@@ -2020,7 +2035,12 @@ const GDS = 'Google Drive';
 async function gdCall(tool, input) { const r = await gd.callTool(GDS, tool, input); return r && r.payload !== undefined ? r.payload : r; }
 function b64text(b) { const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); }
 async function gdText(id) {
-  try { const p = await gdCall('read_file_content', { fileId: id }); const t = p && (p.fileContent || p.content || p.text); if (t) { JSON.parse(t); return t; } } catch (e) { }
+  try {
+    const p = await gdCall('read_file_content', { fileId: id }); const t = p && (p.fileContent || p.content || p.text);
+    if (t) { try { JSON.parse(t); return t; } catch (e) { }
+      const u = t.replace(/\\([\[\]_*#`{}()<>|~!+.-])/g, '$1');   // der Connector maskiert Zeichen wie [ ] für Markdown – zurückverwandeln
+      JSON.parse(u); return u; }
+  } catch (e) { }
   const p = await gdCall('download_file_content', { fileId: id });
   const cands = [p && p.content, p && p.base64Content, p && p.data, p && p.blob && p.blob.data, p && p.resource && p.resource.blob];
   for (const c of cands) if (typeof c === 'string' && c.length) { try { const t = b64text(c); JSON.parse(t); return t; } catch (e) { try { JSON.parse(c); return c; } catch (e2) { } } }
@@ -2273,11 +2293,18 @@ function doneTss(s, ex, min, avgP) {
   if (s.sport === 'rad' && ex.avgP && avgP) { const IF = ex.IF * avgP / ex.avgP; return Math.round(min / 60 * IF * IF * 100); }
   return Math.round((s.tss || 0) * (min || 0) / (s.min || 1));
 }
-async function doneSave(s) {
+let doneBusy = false;
+async function doneSave(s, btn) {
+  if (doneBusy) return;                                            // zweiter Klick auf „Speichern“, während der erste noch läuft
+  doneBusy = true; if (btn) btn.disabled = true;
+  try { await doneSave2(s); } finally { doneBusy = false; if (btn) btn.disabled = false; }
+}
+async function doneSave2(s) {
   const box = $('#dlgIn'), get = k => { const el = box.querySelector(`[data-dn="${k}"]`); return el && el.value !== '' ? +String(el.value).replace(',', '.') : null; };
   const min = get('min'); if (!min || min <= 0) { toast('Bitte eine Dauer eintragen'); return; }
-  const ex = E.expectOf(s, S), old = s.matched ? ACTS.find(x => x.id === s.matched) : null;
-  const a = { id: old ? old.id : 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), manual: true, date: s.date, sport: s.sport, dur: Math.round(min * 60), file: 'manuell erfasst', tssSrc: 'manuell (Plan als Vorlage)', start: Math.floor(Date.parse(s.date + 'T12:00:00') / 1000), planType: s.subFromType || s.type };
+  const pk = planKey(s), ex = E.expectOf(s, S);
+  const old = (s.matched ? ACTS.find(x => x.id === s.matched) : null) || ACTS.find(x => x.manual && x.planKey === pk);   // schon erledigt (auch auf dem anderen Gerät) → Eintrag ändern statt neu anlegen
+  const a = { id: old ? old.id : 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), manual: true, date: s.date, sport: s.sport, dur: Math.round(min * 60), file: 'manuell erfasst', tssSrc: 'manuell (Plan als Vorlage)', planKey: pk, start: Math.floor(Date.parse(s.date + 'T12:00:00') / 1000), planType: s.subFromType || s.type };
   a.tss = get('tss') != null ? Math.round(get('tss')) : doneTss(s, ex, min, get('avgP'));
   const avgP = get('avgP'), hr = get('avgHR'), km = get('km');
   if (s.sport === 'rad' && avgP) { a.avgP = Math.round(avgP); a.IF = Math.round((ex.avgP ? ex.IF * avgP / ex.avgP : avgP / (+S.profile.ftp || 1)) * 100) / 100; a.np = Math.round(a.IF * (+S.profile.ftp || 0)); }
@@ -3269,7 +3296,7 @@ document.addEventListener('click', e => {
   if (a === 'prev') { wi--; route(); } else if (a === 'next') { wi++; route(); } else if (a === 'now') { wi = curWeekIndex(); route(); }
   else if (a === 'close') closeDlg();
   else if (a === 'donemark' || a === 'doneedit') { const s = findSession(b.dataset.sid); if (s) doneDialog(s); }
-  else if (a === 'donesave') { const s = findSession(b.dataset.sid); if (s) doneSave(s); }
+  else if (a === 'donesave') { const s = findSession(b.dataset.sid); if (s) doneSave(s, b); }
   else if (a === 'doneundo') { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Wieder offen'); }
   else if (a === 'copy') { const s = findSession(b.dataset.sid); const t = s.title + '\n' + E.describe(s, S); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast('Kopiert'), () => toast('Kopieren nicht möglich')); }
   else if (a === 'zip1') { const s = findSession(b.dataset.sid); download(zwoName(s).replace(/\.zwo$/, '.zip'), E.zip([{ name: zwoName(s), data: E.toZwo(s) }])); }
