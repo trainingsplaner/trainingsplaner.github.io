@@ -773,7 +773,8 @@ function planWeek(st, w, today, ctx) {
         if (cap >= T.min) c.push({ sl, dur: Math.min(cap, T.min + 15), fixed: false });
       }
       if (kt !== 'ftp' && x.heim && x.cm.quality && x.heim.max >= T.min) c.push({ sl: x.heim, dur: Math.max(x.heim.base, Math.min(x.heim.max, T.min + 15)), fixed: true });
-      return c.sort((a, b) => (a.fixed - b.fixed) || (b.dur - a.dur))[0] || null;
+      const heimFirst = !!(x.ex && x.ex.qHeim);                       // Tag anpassen: „Schlüsseleinheit auf dem Heimweg“
+      return c.sort((a, b) => (heimFirst ? b.fixed - a.fixed : a.fixed - b.fixed) || (b.dur - a.dur))[0] || null;
     };
     const hasC = days.some(x => x.event);
     const longPossible = !hasC && !isRace && !ctx.longDone && fixedLong == null && [0, 1, 2, 3, 4, 5, 6].some(d => longSlot(d));
@@ -1032,6 +1033,14 @@ function planWeek(st, w, today, ctx) {
         const dur = Math.min(Math.floor(bf.cap / 15) * 15, r15(Math.max(30, need - used)));
         const s2 = add(x, bf.sl, mkBike('lit', dur, null, { where: outdoorOk(bf.sl) ? 'draussen' : 'rolle' }));
         s2.title = 'Locker weiterfahren'; s2.cont = true; s2.why = 'Im Anschluss an die Schlüsseleinheit locker im Grundlagenbereich weiterfahren – mehr Umfang ohne zusätzlichen harten Reiz und ohne zusätzlichen Termin.';
+        // Alternative als Vorschlag: am Pendeltag mit dem Rad pendeln und die Schlüsseleinheit auf dem Heimweg fahren – der Hinweg bringt den Umfang, das Anhängen entfällt.
+        // Nur als Vorschlag, nicht automatisch: Intervalle im Straßenverkehr (Ampeln, im Winter Dunkelheit, Glätte) lassen sich schlechter genau fahren als auf der Rolle.
+        const ks = bf.after, T = BIKE[ks.type];
+        if (x.commuteDay && x.cm && x.cm.quality && x.hin && x.heim && !ks.commute && T && x.heim.max >= T.min) {
+          const heimDur = Math.max(x.heim.base, Math.min(x.heim.max, T.min + 15));
+          s2.alt = { date: x.date, min: x.hin.max + heimDur, now: ks.min + dur, gain: x.hin.max + heimDur - ks.min - dur, key: ks.title };
+          notes.push(`${DOW[x.d]}: Statt „Locker weiterfahren“ kannst du mit dem Rad pendeln und ${ks.title} auf dem Heimweg fahren – ${fmtH(s2.alt.min)} h statt ${fmtH(s2.alt.now)} h an diesem Tag. Vorschlag mit „Übernehmen“ beim Workout.`);
+        }
         bf.sl.sports.push('cool');
         continue;
       }
@@ -1948,7 +1957,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '8.12.2026 b';
+const APP_VERSION = '8.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2262,6 +2271,7 @@ function openSession(id) {
     ${s.weekKey ? `<p class="keybox"><strong>★ Schlüsseleinheit der Woche.</strong> ${esc(s.weekKeyWhy)} Wenn die Woche eng wird: diese Einheit zuerst schützen.</p>` : ''}
     ${s.subFrom ? `<p class="keybox small">Aus der Bibliothek gewählt statt „${esc(s.subFrom)}“. <button class="btn sm" data-act="subclr" data-date="${s.date}">Original wiederherstellen</button></p>` : ''}
     <p><strong>Warum:</strong> ${esc(s.why)}</p>${food}${ref}
+    ${s.alt && s.date >= today ? `<p class="keybox"><strong>Vorschlag statt Anhängen:</strong> Mit dem Rad pendeln und ${esc(s.alt.key)} auf dem Heimweg fahren. Der Hinweg (ganz locker) bringt den Umfang, das Weiterfahren entfällt: ${H(s.alt.min)} h statt ${H(s.alt.now)} h an diesem Tag. Nachteil: Intervalle im Straßenverkehr lassen sich schlechter genau fahren als auf der Rolle – bei Dunkelheit, Glätte oder einer Strecke mit vielen Ampeln lieber so lassen. <button class="btn sm" data-act="exset" data-date="${s.date}" data-k="qHeim">Übernehmen</button></p>` : ''}
     ${s.fixedT ? `<div class="row"><button class="btn" data-act="tdel" data-id="${esc(s.termin)}" data-date="${s.date}">Termin entfernen</button></div>` : ''}
     <div class="row">${s.sport === 'rad' && (!s.fixedT || s.lib) ? `<button class="btn pri" data-act="zip1" data-sid="${esc(s.id)}">.zwo herunterladen (.zip)</button>` : ''}${s.sport !== 'event' ? `<button class="btn" data-act="copy" data-sid="${esc(s.id)}">Struktur kopieren</button>` : ''}${s.date >= today && s.sport !== 'event' ? `<button class="btn" data-act="dayadj" data-date="${s.date}">Tag anpassen</button>` : ''}</div>
     ${s.sport === 'rad' && s.date >= today && !s.fixedT ? altList(s) : ''}`;
@@ -2365,7 +2375,7 @@ function planRulesHtml() {
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an deinem langen Tag, im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)} ${q(R.knie)}</span></li>
     <li><strong>Schritt 4 – Läufe als Ergänzung:</strong> nie am Tag einer Schlüsseleinheit. Lockere Läufe (bis 45 min) dürfen am Tag davor liegen, lange Läufe (ab 60 min) nicht; Kraft- und Pendeltage werden gemieden, damit kein Radumfang verloren geht. Passen weniger Läufe, plant die App weniger. Koppellauf: zuerst laufen, dann direkt lockeres Rad. <span class="mut">${q(R.praxis)}</span></li>
-    <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
+    <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen guten Check-in gibt – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) wie in TrainingPeaks, aus TSS.</li>
@@ -2769,7 +2779,7 @@ function moreBox(m) {
     <p class="small mut">Nur Vorschläge: Ohne die Zeit plant die App mit dem, was da ist. Dauerhaft änderst du das unter <a href="#verfuegbarkeit">Verfügbarkeit</a> (z. B. „Heimweg höchstens“).</p></div>`;
 }
 /* ---------- Tag anpassen ---------- */
-const EXL = { rest: 'Ruhetag', noCommute: 'kein Pendeln', noQ: 'keine Schlüsseleinheit' };
+const EXL = { rest: 'Ruhetag', noCommute: 'kein Pendeln', noQ: 'keine Schlüsseleinheit', qHeim: 'Schlüsseleinheit auf dem Heimweg' };
 function exText(ex) { if (!ex) return ''; if (ex.rest) return 'Ruhetag'; if (ex.max) return 'bis ' + (+ex.max) + ' min'; return Object.keys(EXL).filter(k => ex[k]).map(k => EXL[k]).concat(ex.heimMax ? ['Heimweg bis ' + (+ex.heimMax) + ' min'] : []).join(', '); }
 function openDayAdj(date) {
   const ex = (S.exceptions || {})[date] || {};
@@ -2781,6 +2791,7 @@ function openDayAdj(date) {
     <button class="btn" data-act="exset" data-date="${date}" data-k="rest">Ruhetag</button>
     <button class="btn" data-act="exset" data-date="${date}" data-k="noQ">Keine Schlüsseleinheit (müde, erkältet)</button>
     <button class="btn" data-act="exset" data-date="${date}" data-k="noCommute">Kein Pendeln mit dem Rad</button>
+    ${(() => { const fd = findDay(date); return fd && fd.commuteDay && fd.cm && fd.cm.quality ? `<button class="btn" data-act="exset" data-date="${date}" data-k="qHeim">Schlüsseleinheit auf dem Heimweg (mit dem Rad pendeln)</button>` : ''; })()}
   </div>
   <div class="row" style="margin-top:12px"><label class="inl">Nur so viel Zeit (min)<input id="exMax" type="number" inputmode="numeric" min="15" value="${+ex.max || 45}"></label>
     <label class="inl">Wo<select id="exWhere"><option value="rolle">Rolle</option><option value="draussen">draußen</option><option value="beides" selected>beides</option></select></label>
