@@ -1495,15 +1495,30 @@ function planAll(st, today, acts) {
 
 /* ---------- Export ---------- */
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])); }
+/* ZWO für die Rolle: nur feste Vorgaben (SteadyState). Warmup/Cooldown-Blöcke mit PowerLow/PowerHigh
+   legen MyWhoosh, Zwift & Co. unterschiedlich aus (Rampe oder Pendeln im Bereich) – deshalb nicht verwenden.
+   Einfahren mit Bereich → Treppe aus festen Stufen (wie die Rampentests der Plattformen), alles andere → Mitte des Bereichs.
+   Der Bereich bleibt als Text in der Stufe erhalten (für draußen). */
 function toZwo(s) {
-  const rows = s.steps.map((x, i) => {
-    const dur = Math.round(x[0] * 60);
-    if (i === 0 && x[2] > x[1]) return `    <Warmup Duration="${dur}" PowerLow="${x[1].toFixed(2)}" PowerHigh="${x[2].toFixed(2)}"/>`;
-    if (/frei fahren/.test(x[3])) return `    <FreeRide Duration="${dur}"><textevent timeoffset="0" message="${esc(x[3])}"/></FreeRide>`;
-    if (i === s.steps.length - 1 && /aus/i.test(x[3])) return `    <Cooldown Duration="${dur}" PowerLow="${x[2].toFixed(2)}" PowerHigh="${x[1].toFixed(2)}"/>`;
-    return `    <SteadyState Duration="${dur}" Power="${((x[1] + x[2]) / 2).toFixed(3)}"><textevent timeoffset="0" message="${esc(x[3])}"/></SteadyState>`;
+  const pct = v => Math.round(v * 100);
+  const ss = (dur, pw, msg) => `    <SteadyState Duration="${dur}" Power="${pw.toFixed(3)}"><textevent timeoffset="0" message="${esc(msg)}"/></SteadyState>`;
+  const rows = [];
+  s.steps.forEach((x, i) => {
+    const dur = Math.round(x[0] * 60), lo = Math.min(x[1], x[2]), hi = Math.max(x[1], x[2]);
+    const msg = x[3] + (hi - lo >= 0.005 ? ` (${pct(lo)}–${pct(hi)} % FTP)` : '');
+    if (/frei fahren/.test(x[3])) { rows.push(`    <FreeRide Duration="${dur}"><textevent timeoffset="0" message="${esc(x[3])}"/></FreeRide>`); return; }
+    if (i === 0 && /^ein(fahren|rollen)|warm/i.test(x[3]) && hi - lo >= 0.05 && dur >= 360) {
+      const n = Math.max(2, Math.min(4, Math.round(dur / 300)));
+      let rest = dur;
+      for (let k = 0; k < n; k++) {
+        const d = k === n - 1 ? rest : Math.round(dur / n); rest -= d;
+        rows.push(ss(d, lo + (hi - lo) * k / (n - 1), msg));
+      }
+      return;
+    }
+    rows.push(ss(dur, (lo + hi) / 2, msg));
   });
-  return `<workout_file>\n  <author>Etappenplan</author>\n  <name>${esc(s.date + ' ' + s.title)}</name>\n  <description>${esc(s.why)}</description>\n  <sportType>bike</sportType>\n  <tags/>\n  <workout>\n${rows.join('\n')}\n  </workout>\n</workout_file>\n`;
+  return `<workout_file>\n  <author>TRAININGsPLAN(er)</author>\n  <name>${esc(s.date + ' ' + s.title)}</name>\n  <description>${esc(s.why)}</description>\n  <sportType>bike</sportType>\n  <tags/>\n  <workout>\n${rows.join('\n')}\n  </workout>\n</workout_file>\n`;
 }
 function describe(s, st) {
   const ftp = +st.profile.ftp;
@@ -1623,6 +1638,19 @@ function parseFit(buf) {
   return { rec, ses, laps, ftype };
 }
 
+/* Gepackte FIT-Dateien (gzip, z. B. Download aus TrainingPeaks, oft „.fit.gz“ oder umbenannt in „.fit“) entpacken.
+   Erkennung an den ersten beiden Bytes 1F 8B, nicht an der Dateiendung. */
+function isGzip(buf) { const u = new Uint8Array(buf, 0, Math.min(2, buf.byteLength)); return u.length === 2 && u[0] === 0x1F && u[1] === 0x8B; }
+async function unpack(buf) {
+  if (!isGzip(buf)) return buf;
+  if (typeof DecompressionStream === 'function') {
+    const ds = new DecompressionStream('gzip');
+    return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+  }
+  if (typeof require === 'function') { const b = require('zlib').gunzipSync(Buffer.from(buf)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }
+  throw new Error('Gepackte FIT-Datei (gzip) – dieser Browser kann sie nicht entpacken. Bitte Browser aktualisieren oder die Datei vorher entpacken.');
+}
+
 function localDate(unix) { const d = new Date(unix * 1000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 /* Auswertung. prof: {ftp, lthr} */
@@ -1696,7 +1724,7 @@ function analyze(buf, prof) {
   return out;
 }
 
-const API = { parseFit, analyze, FIT_EPOCH };
+const API = { parseFit, analyze, unpack, isGzip, FIT_EPOCH };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.FIT = API;
 })(this);
 
@@ -1957,7 +1985,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '8.12.2026 c';
+const APP_VERSION = '9.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2664,7 +2692,7 @@ async function importFit(files) {
   let ok = 0, bad = [], repl = 0;
   for (const f of files) {
     try {
-      const buf = await f.arrayBuffer();
+      const buf = await window.FIT.unpack(await f.arrayBuffer());
       const a = window.FIT.analyze(buf, { ftp: S.profile.ftp, lthr: S.profile.lthr, ftpLog: S.profile.ftpLog });
       a.file = f.name.slice(0, 80);
       const prev = ACTS.find(x => x.id === a.id); if (prev && prev.unreliable) a.unreliable = true; if (prev && prev.maxEffort) a.maxEffort = true;
@@ -2692,14 +2720,14 @@ function viewProgress() {
   const list = ACTS.slice().sort((a, b) => b.start - a.start).slice(0, 40);
   const forms = (PLAN.goalForms || []).map(x => `<li><strong>${esc(x.g.name)}</strong> (${esc(x.g.prio)}): erwartete Form am Start ${x.form == null ? '–' : (x.form > 0 ? '+' : '') + Math.round(x.form)}</li>`).join('');
   return `
-  <p class="mut">Lade nach dem Training die FIT-Datei aus der COROS-App hoch. Die App wertet sie aus, rechnet Fitness und Ermüdung aus deinen echten Einheiten und passt die kommenden Wochen an.</p>
+  <p class="mut">Lade nach dem Training die FIT-Datei hoch, zum Beispiel aus der COROS-App oder von TrainingPeaks (auch gepackt als .fit.gz). Die App wertet sie aus, rechnet Fitness und Ermüdung aus deinen echten Einheiten und passt die kommenden Wochen an.</p>
   <div class="figs">
     <div class="fig1"><div class="num">${Math.round(h.ctl)}</div><div class="lbl">Fitness (CTL) heute${h.fromActs ? '' : ' · Startwert'}</div></div>
     <div class="fig1"><div class="num">${Math.round(h.atl)}</div><div class="lbl">Ermüdung (ATL)</div></div>
     <div class="fig1"><div class="num">${tsb > 0 ? '+' : ''}${Math.round(tsb)}</div><div class="lbl">Form (TSB)${tsb < -30 ? ' · stark ermüdet' : tsb > 15 ? ' · frisch' : ''}</div></div>
     <div class="fig1"><div class="num">${ftp} W</div><div class="lbl">FTP für Zonen und TSS</div></div>
   </div>
-  <div class="card upl"><label class="btn pri" for="fitIn">FIT-Dateien hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,application/octet-stream" multiple>
+  <div class="card upl"><label class="btn pri" for="fitIn">FIT-Dateien hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
     <span class="small mut">${last ? `Zuletzt: ${dfmt(last.date)} · ${ACTS.length} Aktivitäten` : 'Noch keine Aktivitäten'}${stale != null && stale > 3 ? ' – seit ' + stale + ' Tagen nichts hochgeladen; fehlende Tage zählen als Ruhetage.' : ''}</span>
     <p class="note">COROS-App: Aktivität öffnen → ⋯ → Daten exportieren → FIT → „In Dateien sichern“, dann hier auswählen. Mehrere Dateien auf einmal gehen.</p></div>
   ${ftpCard()}
