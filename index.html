@@ -980,6 +980,7 @@ function planWeek(st, w, today, ctx) {
         add(x, x.heim, mkBike('pendel', x.heim.base, null, { where: 'draussen', commute: 'heim', roleWhy: why }));
       }
     });
+    const testWeek = days.some(q => q.role === 'T');
     let guard = 0;
     while (need - used >= 40 && guard++ < 20) {
       let bf = null;
@@ -990,7 +991,11 @@ function planWeek(st, w, today, ctx) {
           if (ls && sl && !ls.grown) { const cap = Math.min(free(sl), 420 - ls.min, 90); if (cap >= 30 && (!bf || 15 > bf.sc)) bf = { d, sl, cap, sc: 15, grow: ls }; }
           return;
         }
-        if (x.role === 'Q') {                                           // nach der Schlüsseleinheit locker weiterfahren, nur draußen
+        if (x.role === 'Q') {                                           // nach der Schlüsseleinheit locker weiterfahren
+          // nicht am Tag vor langer Fahrt, Test oder Rennen (dieser Tag bleibt sonst auch kurz, preL ≤ 90 min) und nicht in Testwochen:
+          // dort fehlt Umfang wegen des Testprotokolls (Vortag ≤ 45 min, Testtag kurz) – das ist gewollt und wird nicht angehängt (Trainerpraxis)
+          const nx = D(d + 1);
+          if (testWeek || (nx && (['L', 'B2B', 'T', 'preRace'].includes(nx.role) || nx.event))) return;
           const ks = x.sessions.find(q => q.key && q.sport === 'rad' && !q.commute); const sl = ks && x.slots.find(q => q.id === ks.slotId);
           const capIn = sl && !outdoorOk(sl) ? Math.max(0, Math.min(P.maxIndoor, 150) - ks.min) : 999;
           if (ks && sl && !sl.sports.includes('cool')) { const cap = Math.min(free(sl), 90, capIn); if (cap >= 30 && (!bf || 9 > bf.sc)) bf = { d, sl, cap, sc: 9, after: ks }; }
@@ -1093,6 +1098,7 @@ function planWeek(st, w, today, ctx) {
   const tss = sess.reduce((s, x) => s + (x.tss || 0), 0);
   const avail = allSlots().reduce((s, x) => s + x.max, 0);
   const totals = { target: Math.round(w.target * 60), endu, kraft, bike: sess.filter(s => s.sport === 'rad').reduce((s, x) => s + x.min, 0), run: sess.filter(s => s.sport === 'lauf').reduce((s, x) => s + x.min, 0), tss, avail, free: Math.max(0, avail - endu - kraft) };
+  if (!isRace && days.some(q => q.role === 'T') && totals.bike < totals.target * .93) notes.push(`Testwoche: Der Tag vor dem Test bleibt bei höchstens 45 min, der Testtag selbst ist kurz – deshalb bleibt die Woche unter dem Wochenziel. Das ist gewollt, denn ein Test braucht frische Beine. Die App hängt den fehlenden Umfang nicht an Schlüsseleinheiten an und legt ihn nicht vor die lange Fahrt. ${REF.praxis}`);
   if (totals.free > 30 && !isRace) notes.push(totals.bike >= totals.target * .93 ? `${fmtH(totals.free)} h deiner Zeitfenster bleiben bewusst frei – mehr bringt diese Woche keinen sinnvollen Reiz.` : `${fmtH(totals.free)} h deiner Zeitfenster bleiben frei, obwohl das Wochenziel nicht erreicht ist: Die freie Zeit liegt an Tagen, die locker bleiben müssen (vor Schlüsseleinheit oder Test) oder über der Rollen-Obergrenze.`);
   return { week: w, days, totals, notes, weekKey: wk ? wk.id : null, more };
 }
@@ -1942,7 +1948,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '8.12.2026 a';
+const APP_VERSION = '8.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2359,7 +2365,7 @@ function planRulesHtml() {
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an deinem langen Tag, im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)} ${q(R.knie)}</span></li>
     <li><strong>Schritt 4 – Läufe als Ergänzung:</strong> nie am Tag einer Schlüsseleinheit. Lockere Läufe (bis 45 min) dürfen am Tag davor liegen, lange Läufe (ab 60 min) nicht; Kraft- und Pendeltage werden gemieden, damit kein Radumfang verloren geht. Passen weniger Läufe, plant die App weniger. Koppellauf: zuerst laufen, dann direkt lockeres Rad. <span class="mut">${q(R.praxis)}</span></li>
-    <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze), lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
+    <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen guten Check-in gibt – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) wie in TrainingPeaks, aus TSS.</li>
