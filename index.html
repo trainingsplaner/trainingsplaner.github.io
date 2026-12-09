@@ -48,7 +48,7 @@ main{max-width:1100px;margin:0 auto;padding:18px max(4vw,14px) 60px}
   <svg class="hprof" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120V92l60-10 50 14 70-30 60 18 50-40 70 22 40-12 80 30 60-54 50 26 70-20 60 34 70-16 40 8 80-46 60 30 50-12 70 24 60-8 50 18v44z"/><path class="ln" d="M0 92l60-10 50 14 70-30 60 18 50-40 70 22 40-12 80 30 60-54 50 26 70-20 60 34 70-16 40 8 80-46 60 30 50-12 70 24 60-8 50 18"/></svg>
   <div class="top"><div class="brandw"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M4 24l7-8 5 4 6-11 6 7v8z"/></svg><div><div class="brand">TRAININGs<b>PLAN(er)</b></div><div id="sync"></div></div></div><div id="next"></div></div>
 </header>
-<nav id="nav" aria-label="Bereiche"><a href="#woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 14h3"/></svg><span>Woche</span></a><a href="#verfuegbarkeit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span>Verfügbarkeit</span></a><a href="#kalender"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4z"/><path d="M4 9h16M9 9v11M15 9v11M4 14.5h16"/></svg><span>Kalender</span></a><a href="#coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></svg><span>Coach &amp; Analyse</span></a><a href="#saison"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l5-8 4 5 3-4 6 7z"/><path d="M15 6v6M15 6l3 1.2-3 1.2"/></svg><span>Saison</span></a><a href="#profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6"/></svg><span>Athletisches Profil</span></a><a href="#bibliothek"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="M15.5 5l3.8-1 3 15.5-3.8 1z"/></svg><span>Bibliothek</span></a></nav>
+<nav id="nav" aria-label="Bereiche"><a href="#woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 14h3"/></svg><span>Woche</span></a><a href="#kalender"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4z"/><path d="M4 9h16M9 9v11M15 9v11M4 14.5h16"/></svg><span>Kalender</span></a><a href="#verfuegbarkeit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span>Verfügbarkeit</span></a><a href="#coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></svg><span>Coach &amp; Analyse</span></a><a href="#saison"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l5-8 4 5 3-4 6 7z"/><path d="M15 6v6M15 6l3 1.2-3 1.2"/></svg><span>Saison</span></a><a href="#profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6"/></svg><span>Athletisches Profil</span></a><a href="#bibliothek"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="M15.5 5l3.8-1 3 15.5-3.8 1z"/></svg><span>Bibliothek</span></a><a href="#einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span>Einstellungen</span></a></nav>
 
 <style>
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
@@ -577,7 +577,7 @@ function buildSeason(st, today, opt) {
   for (let x = 1; x < n; x++) if (W[x - 1].kind === 'recovery') { rec++; if (rec % 2 === 1 && W[x].kind === 'load' && ['base', 'build'].includes(W[x].phase)) W[x].ftpTest = true; }
   for (const g of goals) if (g.prio === 'C') { const x = wIdx(g.start); W[x].cGoal = g; }
   // Umfang
-  const cap = Math.min(+st.profile.maxWeekHours || 20, weekAvailMin(st) / 60);
+  const cap = Math.min(+st.profile.maxWeekHours || 99, weekAvailMin(st) / 60);   // ohne feste Obergrenze begrenzen nur die Zeitfenster
   let loadH = Math.min(cap, opt.loadH0 || +st.profile.currentHours || 8), first = true;
   let ctl = +st.profile.ctl || 40;
   const decay = 1 - Math.pow(41 / 42, 7);
@@ -2028,7 +2028,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 i';
+const APP_VERSION = '9.12.2026 j';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2246,7 +2246,7 @@ function route(keep) {
   h = { ziele: 'verfuegbarkeit', zeiten: 'verfuegbarkeit', leistung: 'profil', fortschritt: 'analyse' }[h] || h;
   if (SA && h === 'coach') h = 'analyse';
   if (SA && STORE && STORE.needsChoice()) h = 'speicher';
-  else if (!S.setupDone && !['verfuegbarkeit', 'profil', 'saison'].includes(h)) h = 'einrichtung';
+  else if (!S.setupDone && !['verfuegbarkeit', 'profil', 'saison', 'einstellungen'].includes(h)) h = 'einrichtung';
   if (!h) h = 'woche';
   const navH = h === 'analyse' && !SA ? 'coach' : h;
   document.querySelectorAll('#nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + navH ? 'page' : 'false'));
@@ -2257,6 +2257,7 @@ function route(keep) {
   else if (h === 'saison') { app.innerHTML = viewSeason(); drawProfile(); }
   else if (h === 'verfuegbarkeit') app.innerHTML = viewSettings();
   else if (h === 'profil') app.innerHTML = viewPerf();
+  else if (h === 'einstellungen') app.innerHTML = viewPrefs();
   else if (h === 'kalender') app.innerHTML = viewCal();
   else if (h === 'analyse') { app.innerHTML = coachHead('analyse') + viewProgress(); drawFit(); }
   else if (h === 'coach') { app.innerHTML = coachHead('coach') + viewCoach(); const c = $('#chat'); if (c) c.scrollTop = c.scrollHeight; }
@@ -2434,7 +2435,7 @@ function viewSeason() {
   ${segs.map(g => `<tr><td><span class="tag ph-${E.PHASE[g.phase].c}">${E.PHASE[g.phase].n}</span></td><td>${dfmt(g.from)} – ${dfmt(E.addD(g.to, 6))}${g.goal ? ' · ' + esc(g.goal.name) : ''}</td><td class="r">${g.n}</td><td class="r">${H(g.min)}${g.max !== g.min ? '–' + H(g.max) : ''} h</td><td>${esc(E.PHASE[g.phase].txt)}</td></tr>`).join('')}
   </tbody></table>
   <div class="form" id="ziele">${fGoals()}</div>
-  <h2 style="font-size:28px;margin:26px 0 8px">So plant die App</h2>${planRulesHtml()}</div>`;
+  <details class="card planrules" style="margin-top:22px"><summary><strong>So plant die App die Periodisierung</strong> – Phasen, Umfang und Schlüsseleinheiten</summary>${planRulesHtml()}</details></div>`;
 }
 /* Grundzüge des Planungsalgorithmus – eine Quelle für Saison- und Kalenderansicht */
 function planRulesHtml() {
@@ -2519,11 +2520,9 @@ function fProfile() {
   const p = S.profile, h = PLAN && PLAN.hist, calc = !!(S.setupDone && h && h.fromActs);
   const fit = calc ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness, Ermüdung, Form</h3>
   <div class="figs" id="proffit">${profFitFigs(h)}</div>
-  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Krafttraining zählt wie in intervals.icu nur zur Ermüdung. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>.</p>
-  <details class="alts"${h.seedDate ? ' open' : ''}><summary>Startwert</summary>
-    <p class="note">Die App beginnt am ${dfmt(h.anchor)} mit diesen Werten und rechnet ab da nur mit deinen Aktivitäten weiter. Für Werte wie in intervals.icu: dort Fitness und Ermüdung vom ${dfmt(E.addD(h.anchor, -1))} ablesen und hier eintragen${SA && icuOn() ? ' – oder einmalig übernehmen lassen' : ''}.${h.seedDate ? ` Zurzeit gilt noch ein Startwert vom ${dfmt(h.seedDate)}; mit einer Eingabe hier beginnt die Rechnung wieder am ${dfmt(h.anchor)}.` : ''}</p>
-    <div class="grid">${num('profile.ctl', 'Fitness (CTL) am ' + dfmt(h.anchor), p.ctl)}${num('profile.atl', 'Ermüdung (ATL) am ' + dfmt(h.anchor), p.atl)}</div>
-    ${SA && icuOn() ? '<div class="row"><button class="btn" data-act="icuseed">Startwerte aus intervals.icu übernehmen</button></div>' : ''}</details>`
+  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Krafttraining zählt wie in intervals.icu nur zur Ermüdung. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>, den Startwert der Rechnung unter <a href="#einstellungen">Einstellungen</a>.</p>`
+    : S.setupDone ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung</h3>
+  <p class="note">Noch keine lückenlosen Aktivitäten der letzten Tage – die App rechnet mit den Startwerten (Fitness ${esc(p.ctl)}, Ermüdung ${esc(p.atl)}), einstellbar unter <a href="#einstellungen">Einstellungen</a>.</p>`
     : `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung (Startwerte)</h3>
   <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
   <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div>`;
@@ -2535,12 +2534,22 @@ function fProfile() {
   ${fit}
   <h3 style="font-size:24px;margin:18px 0 6px">Trainingsstand &amp; Belastbarkeit</h3>
   <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
-  <p class="note">Umfang: was du zuletzt in einer Belastungswoche gut vertragen hast – davon aus steigert die App. Nach drei Wochen mit Aktivitäten passt sie den Wert selbst an. CTL-Anstieg: wie schnell die Belastung von Woche zu Woche steigen darf. Wie viel Zeit du höchstens hast, steht unter <a href="#verfuegbarkeit">Verfügbarkeit</a>.</p></section>`;
+  <p class="note">Umfang: was du zuletzt in einer Belastungswoche gut vertragen hast – davon aus steigert die App. Nach drei Wochen mit Aktivitäten passt sie den Wert selbst an. CTL-Anstieg: wie schnell die Belastung von Woche zu Woche steigen darf. Deine Zeitfenster stehen unter <a href="#verfuegbarkeit">Verfügbarkeit</a>, eine feste Obergrenze für den Wochenumfang unter <a href="#einstellungen">Einstellungen</a>.</p></section>`;
+}
+function fSeed() {
+  const p = S.profile, h = PLAN && PLAN.hist, calc = !!(h && h.fromActs);
+  if (calc) return `<section id="startwert"><h2>Startwerte Fitness &amp; Ermüdung</h2>
+    <p class="note">Die App beginnt am ${dfmt(h.anchor)} mit diesen Werten und rechnet ab da nur mit deinen Aktivitäten weiter. Für Werte wie in intervals.icu: dort Fitness und Ermüdung vom ${dfmt(E.addD(h.anchor, -1))} ablesen und hier eintragen${SA && icuOn() ? ' – oder einmalig übernehmen lassen' : ''}.${h.seedDate ? ` Zurzeit gilt noch ein Startwert vom ${dfmt(h.seedDate)}; mit einer Eingabe hier beginnt die Rechnung wieder am ${dfmt(h.anchor)}.` : ''}</p>
+    <div class="grid">${num('profile.ctl', 'Fitness (CTL) am ' + dfmt(h.anchor), p.ctl)}${num('profile.atl', 'Ermüdung (ATL) am ' + dfmt(h.anchor), p.atl)}</div>
+    ${SA && icuOn() ? '<div class="row"><button class="btn" data-act="icuseed">Startwerte aus intervals.icu übernehmen</button></div>' : ''}</section>`;
+  return `<section id="startwert"><h2>Startwerte Fitness &amp; Ermüdung</h2>
+  <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
+  <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div></section>`;
 }
 function fVolCap() {
   return `<section><h2>Wochenumfang</h2>
-  <div class="grid">${num('profile.maxWeekHours', 'Höchstens Stunden/Woche', S.profile.maxWeekHours, 'step="0.5"')}</div>
-  <p class="note">Obergrenze für alle Wochen, auch wenn deine Zeitfenster mehr hergeben würden.</p></section>`;
+  <div class="grid">${num('profile.maxWeekHours', 'Feste Obergrenze h/Woche (optional)', +S.profile.maxWeekHours || '', 'step="0.5" placeholder="keine"')}</div>
+  <p class="note">Den Wochenumfang bestimmt die App selbst – aus deinen Saisonzielen, deinem Trainingsstand (gut vertragener Umfang, CTL-Anstieg) und deinen Zeitfenstern. Hier kannst du zusätzlich eine feste Obergrenze setzen, etwa für eine stressige Phase; leer lassen heißt: keine.</p></section>`;
 }
 function fWeek(base, arr, title, intro) {
   base = base || 'days'; arr = arr || S.days;
@@ -2598,7 +2607,7 @@ const STEPS = ['Saisonziele', 'Leistung', 'Woche', 'Laufen & Kraft'];
 function viewSetup() {
   const f = [fGoals, fProfile, () => fWeek() + fVolCap() + fBikePrefs(), fRunStrength][step]();
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einrichtung</h1>
-  <p class="mut">Ein paar Fragen, dann rechnet die App deine Saison. Alles lässt sich später ändern: Ziele unter „Saison“, Leistungswerte unter „Athletisches Profil“, Zeiten unter „Verfügbarkeit“.</p>
+  <p class="mut">Ein paar Fragen, dann rechnet die App deine Saison. Alles lässt sich später ändern: Ziele unter „Saison“, Leistungswerte unter „Athletisches Profil“, Zeiten unter „Verfügbarkeit“, alles Weitere unter „Einstellungen“.</p>
   <div class="steps">${STEPS.map((n, i) => `<span class="${i === step ? 'on' : ''}">${i + 1}. ${n}</span>`).join('')}</div>${f}
   <div class="row">${step ? '<button class="btn" data-act="back">Zurück</button>' : ''}<button class="btn pri" data-act="fwd">${step < 3 ? 'Weiter' : 'Plan erstellen'}</button>
   ${step === 0 && !(S.goals || []).length ? '<span class="small mut">Ohne Ziel plant die App eine allgemeine Grundlagenphase.</span>' : ''}</div></div>`;
@@ -2606,7 +2615,16 @@ function viewSetup() {
 function viewPerf() {
   const e = PLAN && PLAN.eftp;
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Änderungen werden sofort gespeichert und der Plan neu berechnet.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Eine bestätigte Maximalleistung deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
-  ${fProfile()}${testsSection()}${SA ? storageSection() + icuSection() : ''}${backupSection()}</div>`;
+  ${fProfile()}${testsSection()}</div>`;
+}
+/* ---------- Einstellungen: alles, was man selten braucht ---------- */
+function viewPrefs() {
+  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einstellungen</h1><p class="mut">Seltener gebrauchte Einstellungen. Änderungen werden sofort gespeichert und der Plan neu berechnet.</p>
+  ${fSeed()}
+  ${fVolCap()}${fBikePrefs()}${fRunStrength()}
+  ${SA ? icuSection() + storageSection() : ''}${backupSection()}${appSection()}
+  <section><h2>Daten</h2><div class="row"><button class="btn" data-act="export">Einstellungen exportieren (.json)</button><button class="btn" data-act="reset">Alles zurücksetzen</button></div>
+  <p class="note" id="resetNote"></p></section></div>`;
 }
 /* ---------- intervals.icu (nur eigenständige Version) ----------
    Geplante Einheiten der nächsten 14 Tage gehen als Workouts in den intervals.icu-Kalender (von dort weiter zu COROS und MyWhoosh),
@@ -2937,11 +2955,8 @@ function viewSettings() {
   const tabs = [['cur', 'Diese Woche'], ['next', 'Kommende Woche'], ['std', 'Standardwoche']];
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Verfügbarkeit</h1><p class="mut">Ablauf: Am Wochenende siehst du in der Wochenansicht, was die kommende Woche idealerweise verlangt. Dann trägst du hier deine echte Verfügbarkeit ein, und die App plant die Woche darauf um. Einzelne Tage änderst du mit „Tag anpassen“.</p>
   <nav class="subnav" aria-label="Woche wählen">${tabs.map(([k, n]) => `<a href="#verfuegbarkeit" data-act="avtab" data-t="${k}" aria-current="${availTab === k ? 'page' : 'false'}">${n}${k !== 'std' && S.weekAvail && S.weekAvail[W[k]] ? ' ✓' : ''}</a>`).join('')}</nav>
-  ${availTab === 'std' ? fWeek() + fBikePrefs() : wk(W[availTab], availTab)}
-  <h2 style="margin-top:26px">Allgemein</h2>
-  ${fVolCap()}${fRunStrength()}${appSection()}
-  <section><h2>Daten</h2><div class="row"><button class="btn" data-act="export">Einstellungen exportieren (.json)</button><button class="btn" data-act="reset">Alles zurücksetzen</button></div>
-  <p class="note" id="resetNote"></p></section></div>`;
+  ${availTab === 'std' ? fWeek() : wk(W[availTab], availTab)}
+  <p class="note">Rad-Vorlieben (Rolle, langer Tag, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
 }
 function setPath(path, val) { if (path === 'profile.currentHours') S.profile.hoursDate = today; const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
 function cmDefault() { return { hin: +S.commute.oneWayMin || 45, heim: +S.commute.oneWayMin || 45, leave: S.commute.leave || '07:00', back: S.commute.back || '16:30', quality: S.commute.heimQuality !== false }; }
@@ -3026,7 +3041,7 @@ function viewProgress() {
   </div>
   <div class="card upl"><label class="btn pri" for="fitIn">FIT-Dateien hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
     <span class="small mut">${last ? `Zuletzt: ${dfmt(last.date)} · ${ACTS.length} Aktivitäten` : 'Noch keine Aktivitäten'}${stale != null && stale > 3 ? ' – seit ' + stale + ' Tagen nichts hochgeladen; fehlende Tage zählen als Ruhetage.' : ''}</span>
-    ${SA ? (icuOn() ? `<p class="note">Mit intervals.icu verbunden: Aktivitäten von COROS und MyWhoosh kommen automatisch. <button class="btn sm" data-act="icusync">Jetzt holen</button></p>` : `<p class="note">Bequemer: Unter <a href="#profil">Athletisches Profil</a> intervals.icu verbinden – dann kommen Aktivitäten automatisch und die Workouts landen auf COROS und in MyWhoosh.</p>`) : ''}
+    ${SA ? (icuOn() ? `<p class="note">Mit intervals.icu verbunden: Aktivitäten von COROS und MyWhoosh kommen automatisch. <button class="btn sm" data-act="icusync">Jetzt holen</button></p>` : `<p class="note">Bequemer: Unter <a href="#einstellungen">Einstellungen</a> intervals.icu verbinden – dann kommen Aktivitäten automatisch und die Workouts landen auf COROS und in MyWhoosh.</p>`) : ''}
     <p class="note">COROS-App: Aktivität öffnen → ⋯ → Daten exportieren → FIT → „In Dateien sichern“, dann hier auswählen. Mehrere Dateien auf einmal gehen.</p></div>
   ${ftpCard()}
   ${cpCard()}
@@ -3155,7 +3170,7 @@ function hints() {
   if (PLAN.eftp && PLAN.eftp.conf && PLAN.eftp.conf.v > +S.profile.ftp * 1.03) out.push({ hi: false, t: `Eine bestätigte Maximalleistung deutet auf eine FTP von ${PLAN.eftp.conf.v} W hin (eingestellt: ${S.profile.ftp} W). Prüfen unter Coach & Analyse.` });
   const last = ACTS.map(a => a.date).sort().pop();
   if (last && E.diffDays(last, today) >= 7) out.push({ hi: false, t: `Seit ${E.diffDays(last, today)} Tagen keine Aktivität hochgeladen – ohne FIT-Dateien rechnet die App mit dem Plan statt mit dem, was du gefahren bist.` });
-  if (ACTS.length && !(SA && STORE && ['gdrive', 'folder'].includes(STORE.kind())) && (!S.lastBackup || E.diffDays(S.lastBackup, today) > 30)) out.push({ hi: false, t: `${S.lastBackup ? 'Deine letzte Datensicherung ist über 30 Tage alt' : 'Du hast noch keine Datensicherung'} – unter Athletisches Profil eine Sicherungsdatei herunterladen.` });
+  if (ACTS.length && !(SA && STORE && ['gdrive', 'folder'].includes(STORE.kind())) && (!S.lastBackup || E.diffDays(S.lastBackup, today) > 30)) out.push({ hi: false, t: `${S.lastBackup ? 'Deine letzte Datensicherung ist über 30 Tage alt' : 'Du hast noch keine Datensicherung'} – unter Einstellungen eine Sicherungsdatei herunterladen.` });
   return out;
 }
 function hintBox() {
@@ -3437,7 +3452,7 @@ Grundsätze:
 
 Heute: ${today} (${E.DOWL[(E.pD(today).getDay() + 6) % 7]}).
 Saisonziele: ${g}.
-Profil: FTP ${p.ftp} W, Schwellen-HF ${p.lthr}, Laufschwelle ${p.runThreshold} /km, aktuell ca. ${p.currentHours} h/Woche, höchstens ${p.maxWeekHours} h.
+Profil: FTP ${p.ftp} W, Schwellen-HF ${p.lthr}, Laufschwelle ${p.runThreshold} /km, aktuell ca. ${p.currentHours} h/Woche, ${+p.maxWeekHours ? 'feste Obergrenze ' + p.maxWeekHours + ' h' : 'keine feste Obergrenze (die App bestimmt den Umfang)'}.
 Verfügbarkeit diese Woche${S.weekAvail && S.weekAvail[availWeeks().cur] ? '' : ' (keine eigenen Angaben, Standardwoche = Idealannahme)'}: ${days}. Wochen ohne eigene Angaben plant die App mit der Standardwoche (großzügige Zeitfenster an den üblichen Trainingstagen); der Athlet trägt die echte Verfügbarkeit jeweils für die laufende und kommende Woche ein. Pendeln: ${S.commute.oneWayMin} min je Richtung. Rolle höchstens ${P.maxIndoor} min. Läufe/Woche: ${P.runsPerWeek}, Kraft/Woche: ${P.strengthPerWeek}. Lange Ausfahrt bevorzugt: ${E.DOWL[P.longDay]}.
 Aktuelle Woche: ${wp ? E.PHASE[wp.week.phase].n + ', ' + KIND[wp.week.kind] : 'unbekannt'}.
 
