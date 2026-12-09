@@ -1090,7 +1090,7 @@ function planWeek(st, w, today, ctx) {
   const sess = days.flatMap(x => x.sessions);
   if (ctx.fatigueUntil && days.some(x => x.date <= ctx.fatigueUntil && !x.past)) notes.unshift(ctx.fatigueWhy === 'checkin'
     ? `Drei schlechte Check-ins in vier Tagen: bis zum ${ctx.fatigueUntil.slice(8)}.${ctx.fatigueUntil.slice(5, 7)}. nur kurz und locker (höchstens 60 min am Tag, keine Kraft), Schlüsseleinheiten danach. ${REF.check}`
-    : `Deine Form liegt aktuell bei ${Math.round(ctx.tsb)} und es gibt heute keinen guten Check-in: Schlüsseleinheiten erst nach dem ${ctx.fatigueUntil.slice(8)}.${ctx.fatigueUntil.slice(5, 7)}., davor nur locker. Mit einem guten Check-in bleibt der Plan stehen.`);
+    : `Deine Form liegt aktuell bei ${Math.round(ctx.tsb)} und es gibt heute keinen unauffälligen Check-in: Schlüsseleinheiten erst nach dem ${ctx.fatigueUntil.slice(8)}.${ctx.fatigueUntil.slice(5, 7)}., davor nur locker. Mit einem unauffälligen Check-in (Beine eingetragen, kein Wert unter 3) bleibt der Plan stehen.`);
   const bikes = sess.filter(x => x.sport === 'rad');
   let wk = null, wkWhy = '';
   if (bikes.find(x => x.type === 'ftp')) { wk = bikes.find(x => x.type === 'ftp'); wkWhy = 'FTP-Test: alle Wattvorgaben und die Belastungsrechnung hängen an diesem Wert.'; }
@@ -1385,12 +1385,12 @@ function runPlan(st, today, acts, hist, tf) {
   if (cs.bad) { ctx.noQToday = true; if (cs.sick) ctx.sickToday = true; if (cs.pain) ctx.painToday = true; }
   if (badDays >= 3) { ctx.fatigueUntil = addD(today, 2); ctx.lightUntil = addD(today, 2); ctx.fatigueWhy = 'checkin'; }   // mehrere schlechte Tage: 3 Tage nur locker und kürzer
   else if (hist.fromActs && hist.coverDays >= 7 && tsb < -30) {
-    if (cs.good) ctx.tsbHint = tsb;                                    // Check-in gut: Form ist nur ein Hinweis
+    if (cs.good) ctx.tsbHint = tsb;                                    // Check-in unauffällig (kein Wert ≤ 2, 3 = normal): Form ist nur ein Hinweis
     else { ctx.fatigueUntil = addD(today, 2); ctx.tsb = tsb; ctx.fatigueWhy = 'tsb'; }   // ohne Check-in oder mit mäßigem Check-in: vorsichtig
   }
   const season = buildSeason(st2, today, sopt);
   const weeks = season.map((w, i) => i === 0 && w.start < today ? planCurrentWeek(st2, w, today, ctx, acts) : planWeek(st2, w, today, i === 0 ? ctx : {}));
-  if (ctx.tsbHint != null) weeks[0].notes.unshift(`Deine Form liegt bei ${Math.round(ctx.tsbHint)} (hohe Ermüdung laut Belastungsrechnung), dein Check-in ist aber gut – der Plan bleibt. Achte auf Schlaf und Kohlenhydrate. Die Grenze −30 ist eine Faustregel, kein validierter Wert.`);
+  if (ctx.tsbHint != null) weeks[0].notes.unshift(`Deine Form liegt bei ${Math.round(ctx.tsbHint)} (hohe Ermüdung laut Belastungsrechnung), dein Check-in ist aber unauffällig – der Plan bleibt. Achte auf Schlaf und Kohlenhydrate. Die Grenze −30 ist eine Faustregel, kein validierter Wert.`);
   if (ctx.noQToday) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
@@ -1986,7 +1986,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 c';
+const APP_VERSION = '9.12.2026 d';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2406,7 +2406,7 @@ function planRulesHtml() {
     <li><strong>Schritt 4 – Läufe als Ergänzung:</strong> nie am Tag einer Schlüsseleinheit. Lockere Läufe (bis 45 min) dürfen am Tag davor liegen, lange Läufe (ab 60 min) nicht; Kraft- und Pendeltage werden gemieden, damit kein Radumfang verloren geht. Passen weniger Läufe, plant die App weniger. Koppellauf: zuerst laufen, dann direkt lockeres Rad. <span class="mut">${q(R.praxis)}</span></li>
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
-    <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen guten Check-in gibt – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
+    <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) wie in TrainingPeaks, aus TSS.</li>
   </ol>`;
 }
@@ -2873,7 +2873,7 @@ function hints() {
   const bad = [0, 1, 2, 3].map(i => E.ciState((S.checkins || {})[E.addD(today, -i)])).filter(c => c.bad).length;
   const ciGood = E.ciState((S.checkins || {})[today]).good;
   if (bad >= 3) out.push({ hi: true, t: 'Drei schlechte Check-ins in den letzten vier Tagen – ein Warnsignal für zu wenig Erholung. Die App plant bis übermorgen nur kurz und locker; im Coach besprechen, wenn es anhält.' });
-  else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber gut – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne guten Check-in hat die App Schlüsseleinheiten verschoben – mit einem guten Check-in bleibt der Plan stehen.` });
+  else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber unauffällig – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne unauffälligen Check-in hat die App Schlüsseleinheiten verschoben – mit einem unauffälligen Check-in (kein Wert unter 3) bleibt der Plan stehen.` });
   const wp = PLAN.weeks[curWeekIndex()];
   if (wp) wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
   [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push({ hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
@@ -3053,10 +3053,10 @@ function ciCard() {
   const ok = ci.sick ? 'Krank gemeldet: heute Ruhetag. Bei Fieber oder Beschwerden im ganzen Körper nicht trainieren und ärztlich abklären lassen.'
     : ci.pain ? 'Schmerzen gemeldet: heute nur locker Rad – kein Lauf, keine Kraft, keine Schlüsseleinheit. Halten die Schmerzen an, abklären lassen.'
     : cs.bad ? 'Check-in schlecht (Beine ≤ 2 oder zwei Werte ≤ 2): heute keine Schlüsseleinheit, die App hat die Woche umgeplant.'
-    : (ci.sleep || ci.legs) ? 'Danke – der Check-in hat Vorrang vor der Form-Kurve und fließt ins Coach-Gespräch ein.' : '';
+    : (ci.sleep || ci.legs) ? 'Danke – der Check-in hat Vorrang vor der Form-Kurve und fließt ins Coach-Gespräch ein. Erst Werte von 2 oder darunter ändern den Plan.' : '';
   const done = ci.sick || (ci.sleep && ci.legs && ci.stress);
   const sum = ci.sick ? 'krank' : [['sleep', 'Schlaf'], ['legs', 'Beine'], ['stress', 'Kopf']].map(([k, n]) => n + ' ' + (ci[k] || '–')).join(' · ') + (ci.pain ? ' · Schmerzen' : '');
-  return `<details class="card ci" id="checkin"${done ? '' : ' open'}><summary><h2>Check-in heute</h2>${done ? `<span class="small mut">${esc(sum)} · ändern</span>` : ''}</summary><p class="small mut">1 = sehr schlecht, 5 = sehr gut – dauert 10 Sekunden und fließt in Planung und Coach ein.</p>
+  return `<details class="card ci" id="checkin"${done ? '' : ' open'}><summary><h2>Check-in heute</h2>${done ? `<span class="small mut">${esc(sum)} · ändern</span>` : ''}</summary><p class="small mut">1 = sehr schlecht · 3 = normal, nichts Besonderes · 5 = sehr gut – dauert 10 Sekunden und fließt in Planung und Coach ein.</p>
     ${CI.map(([k, n]) => `<div class="cirow"><span>${n}</span>${scale(k)}</div>`).join('')}
     
     <details class="cimore"${ci.sick || ci.pain || ci.hr || ci.note ? " open" : ""}><summary>Ruhepuls, Schmerzen, krank, Notiz</summary>
@@ -3139,7 +3139,7 @@ function fitInfo() {
   return { heute: { ctl: Math.round(h.ctl), atl: Math.round(h.atl), tsb: Math.round(h.ctl - h.atl), ausAktivitaeten: h.fromActs, lueckenlosSeit: h.anchor || null, profilwerteCtlAtl: [+S.profile.ctl, +S.profile.atl] }, verlauf: ser, ftp: +S.profile.ftp, ftpReferenz: PLAN.eftp ? { watt: PLAN.eftp.ref.v, basis: PLAN.eftp.ref.basis, datum: PLAN.eftp.ref.date, testAlterTage: PLAN.eftp.testAge } : null, ftpAusTrainingBestaetigt: PLAN.eftp && PLAN.eftp.conf ? { watt: PLAN.eftp.conf.v, basis: PLAN.eftp.conf.basis, datum: PLAN.eftp.conf.date, grund: PLAN.eftp.conf.why } : null, nichtGewerteteAbschnitte: PLAN.eftp ? PLAN.eftp.cands.filter(c => c.ok !== true).map(c => ({ datum: c.date, minuten: c.min, watt: c.p, grund: c.why })) : [], ftpVerlauf: S.profile.ftpLog || [],
     cpAusTraining: PLAN.cpTrain && !PLAN.cpTrain.missing ? PLAN.cpTrain : null,
     tests: { cp: S.profile.cp || null, wPrimeJ: S.profile.wprime || null, map: S.profile.map || null, criticalSpeed: S.profile.cs || null, vo2maxSchaetzung: S.profile.vo2est || null, durabilityAbfall20min: S.profile.durDrop, verlauf: (S.profile.testLog || []).slice(-10) },
-    formAmZiel: (PLAN.goalForms || []).map(x => ({ ziel: x.g.name, prio: x.g.prio, datum: x.g.start, erwarteteForm: x.form == null ? null : Math.round(x.form) })), taper: PLAN.taper ? { faktor: PLAN.taper.factor } : null, checkins: ci,
+    formAmZiel: (PLAN.goalForms || []).map(x => ({ ziel: x.g.name, prio: x.g.prio, datum: x.g.start, erwarteteForm: x.form == null ? null : Math.round(x.form) })), taper: PLAN.taper ? { faktor: PLAN.taper.factor } : null, checkins: { skala: '1 = sehr schlecht, 2 = schlecht, 3 = normal (nichts Besonderes), 4 = gut, 5 = sehr gut', tage: ci },
     vergangenePlaene: Object.keys(S.planLog || {}).sort().slice(-4).map(k => ({ woche: k, plan: S.planLog[k] })) };
 }
 function sysPrompt() {
