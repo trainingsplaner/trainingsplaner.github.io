@@ -2087,7 +2087,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 n';
+const APP_VERSION = '9.12.2026 o';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2534,7 +2534,7 @@ function viewSeason() {
 function planRulesHtml() {
   const R = E.REF, q = t => esc(t);
   return `<ol class="refs rules">
-    <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt „Aktuell Stunden/Woche“ an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
+    <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt den „gut vertragenen Umfang“ unter Einstellungen an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
     <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre.</li>
     <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen harten Einheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
@@ -2630,35 +2630,39 @@ function profFitFigs(h) {
     <div class="fig1"><div class="num">${Math.round(h.atl)}</div><div class="lbl">Ermüdung (ATL) heute</div></div>
     <div class="fig1"><div class="num">${tsb > 0 ? '+' : ''}${tsb}</div><div class="lbl">Form (TSB) heute</div></div>`;
 }
+const CTL_TXT = 'Fitness (CTL) ist der gleitende Durchschnitt deiner Trainingsbelastung (TSS) über etwa 42 Tage, Ermüdung (ATL) über etwa 7 Tage – jüngere Tage zählen stärker. Form (TSB) = Fitness − Ermüdung: negativ heißt belastet, positiv heißt frisch.';
 function fProfile() {
   const p = S.profile, h = PLAN && PLAN.hist, calc = !!(S.setupDone && h && h.fromActs);
   const fit = calc ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness, Ermüdung, Form</h3>
   <div class="figs" id="proffit">${profFitFigs(h)}</div>
-  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Krafttraining zählt wie in intervals.icu nur zur Ermüdung. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>, den Startwert der Rechnung unter <a href="#einstellungen">Einstellungen</a>.</p>`
-    : S.setupDone ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung</h3>
-  <p class="note">Noch keine lückenlosen Aktivitäten der letzten Tage – die App rechnet mit den Startwerten (Fitness ${esc(p.ctl)}, Ermüdung ${esc(p.atl)}), einstellbar unter <a href="#einstellungen">Einstellungen</a>.</p>`
-    : `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung (Startwerte)</h3>
-  <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
-  <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div>`;
+  <p class="note">${CTL_TXT}</p>`
+    : S.setupDone ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness, Ermüdung, Form</h3>
+  <div class="figs" id="proffit">${profFitFigs(h || { ctl: +p.ctl, atl: +p.atl })}</div>
+  <p class="note">${CTL_TXT} Solange keine Aktivitäten vorliegen, gelten die Startwerte aus den <a href="#einstellungen">Einstellungen</a>.</p>`
+    : `<h3 style="font-size:24px;margin:18px 0 6px">Startwerte</h3>
+  <p class="note">Nur nötig, wenn du die App neu nutzt und kein Aktivitäts-Archiv importierst: deine heutige Fitness und Ermüdung, z. B. aus deiner bisherigen Trainings-App. Die VO2max nur eintragen, wenn du sie kennst – sonst leer lassen.</p>
+  <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}${vo2Field()}</div>`;
   return `<section><h2>Leistung &amp; Fitness</h2>
   <div class="grid">${num('profile.ftp', 'FTP (W)', p.ftp)}${num('profile.hrMax', 'HF max', p.hrMax)}${num('profile.lthr', 'Schwellen-HF', p.lthr)}
   <label class="f">Laufschwelle (min/km)<input data-k="profile.runThreshold" value="${esc(p.runThreshold)}" placeholder="4:20"></label>
   ${num('profile.weight', 'Gewicht (kg)', p.weight)}${num('profile.restHr', 'Ruhepuls', p.restHr || 50)}</div>
-  <p class="note">Läufe bewertet die App wie intervals.icu über das Tempo im Verhältnis zur Laufschwelle (Steigungen eingerechnet), Einheiten ohne Wattmessung über die Herzfrequenz (HRSS mit Ruhepuls, Schwellen-HF und HF max). Bei Aktivitäten aus intervals.icu nimmt sie den Ruhepuls des Tages von COROS und das Steigungs-Tempo von dort; der Ruhepuls hier gilt für Dateien, die du selbst hochlädst. Krafttraining zählt nur zur Ermüdung.</p>
-  ${fit}
-  <h3 style="font-size:24px;margin:18px 0 6px">Trainingsstand &amp; Belastbarkeit</h3>
-  <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
-  <p class="note">Umfang: was du zuletzt in einer Belastungswoche gut vertragen hast – davon aus steigert die App. Nach drei Wochen mit Aktivitäten passt sie den Wert selbst an. CTL-Anstieg: wie schnell die Belastung von Woche zu Woche steigen darf. Deine Zeitfenster stehen unter <a href="#verfuegbarkeit">Verfügbarkeit</a>, eine feste Obergrenze für den Wochenumfang unter <a href="#einstellungen">Einstellungen</a>.</p></section>`;
+  ${fit}${S.setupDone ? '' : fLoad()}</section>`;
 }
+/* Trainingsstand & Belastbarkeit: Ausgangspunkt der Umfangssteigerung – selten geändert, daher unter Einstellungen */
+function fLoad() {
+  const p = S.profile;
+  return `<section><h2>Trainingsstand &amp; Belastbarkeit</h2>
+  <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
+  <p class="note">Umfang: was du zuletzt in einer Belastungswoche gut vertragen hast – davon aus steigert die App; nach drei Wochen mit Aktivitäten passt sie den Wert selbst an. CTL-Anstieg: wie schnell die Belastung von Woche zu Woche steigen darf.</p></section>`;
+}
+const vo2Field = () => `<label class="f">VO2max (ml/kg/min, falls bekannt)<input type="number" inputmode="decimal" data-k="profile.vo2start" value="${+S.profile.vo2start || ''}" placeholder="leer lassen"></label>`;
 function fSeed() {
-  const p = S.profile, h = PLAN && PLAN.hist, calc = !!(h && h.fromActs);
-  if (calc) return `<section id="startwert"><h2>Startwerte Fitness &amp; Ermüdung</h2>
-    <p class="note">Die App beginnt am ${dfmt(h.anchor)} mit diesen Werten und rechnet ab da nur mit deinen Aktivitäten weiter. Für Werte wie in intervals.icu: dort Fitness und Ermüdung vom ${dfmt(E.addD(h.anchor, -1))} ablesen und hier eintragen${SA && icuOn() ? ' – oder einmalig übernehmen lassen' : ''}.${h.seedDate ? ` Zurzeit gilt noch ein Startwert vom ${dfmt(h.seedDate)}; mit einer Eingabe hier beginnt die Rechnung wieder am ${dfmt(h.anchor)}.` : ''}</p>
-    <div class="grid">${num('profile.ctl', 'Fitness (CTL) am ' + dfmt(h.anchor), p.ctl)}${num('profile.atl', 'Ermüdung (ATL) am ' + dfmt(h.anchor), p.atl)}</div>
-    ${SA && icuOn() ? '<div class="row"><button class="btn" data-act="icuseed">Startwerte aus intervals.icu übernehmen</button></div>' : ''}</section>`;
-  return `<section id="startwert"><h2>Startwerte Fitness &amp; Ermüdung</h2>
-  <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
-  <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div></section>`;
+  const p = S.profile, h = PLAN && PLAN.hist, calc = !!(h && h.fromActs), v = PLAN && PLAN.vo2;
+  const lbl = k => calc ? `${k} am ${dfmt(h.anchor)}` : `${k} heute`;
+  return `<section id="startwert"><h2>Startwerte</h2>
+  <p class="note">Nur nötig, wenn du die App neu nutzt und kein Aktivitäts-Archiv importierst${calc ? ` – sie gelten am ${dfmt(h.anchor)}, ab da rechnet die App mit deinen Aktivitäten` : ''}. Die VO2max nur eintragen, wenn du sie kennst; sobald eine Fahrt passende Intervalle enthält, schätzt die App sie selbst${v ? ` (zurzeit ≈ ${Math.round(v.v)} ml/kg/min, siehe <a href="#analyse">Analyse</a>)` : ''}.</p>
+  <div class="grid">${num('profile.ctl', 'Fitness (CTL) ' + lbl('').trim(), p.ctl)}${num('profile.atl', 'Ermüdung (ATL) ' + lbl('').trim(), p.atl)}${vo2Field()}</div>
+  ${SA && icuOn() ? '<div class="row"><button class="btn" data-act="icuseed">Startwerte aus intervals.icu übernehmen</button></div>' : ''}</section>`;
 }
 function fVolCap() {
   return `<section><h2>Wochenumfang</h2>
@@ -2734,7 +2738,7 @@ function viewPerf() {
 function viewPrefs() {
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einstellungen</h1><p class="mut">Seltener gebrauchte Einstellungen. Ändert eine Angabe den Plan, fragt die App vorher nach.</p>
   ${fSeed()}
-  ${fVolCap()}${fBikePrefs()}${fRunStrength()}
+  ${fLoad()}${fVolCap()}${fBikePrefs()}${fRunStrength()}
   ${SA ? icuSection() + storageSection() : ''}${backupSection()}${appSection()}
   <section><h2>Daten</h2><div class="row"><button class="btn" data-act="export">Einstellungen exportieren (.json)</button><button class="btn" data-act="reset">Alles zurücksetzen</button></div>
   <p class="note" id="resetNote"></p></section></div>`;
@@ -3026,10 +3030,9 @@ function cpCard() {
 function vo2Card() {
   const v = PLAN && PLAN.vo2, P = S.profile, st = +P.vo2start;
   const start = st ? `${de(st, 0)} ml/kg/min Startwert${P.vo2startDate ? ' (' + dfmt(P.vo2startDate) + ')' : ''}` : '';
-  const inp = `<label class="inl">Startwert (z. B. von der Uhr)<input type="number" inputmode="decimal" data-k="profile.vo2start" value="${st || ''}" placeholder="ml/kg/min" style="width:7em"></label>`;
-  if (!v) return `<div class="pv"><b>VO2max</b><span>${st ? `<strong>${start}</strong>` : '<span class="mut">noch keine Schätzung</span>'} · <span class="mut">Rad-Schätzung nach dem CP-Test (5-min-Leistung)</span></span></div>${inp}`;
+  if (!v) return `<div class="pv"><b>VO2max</b><span>${st ? `<strong>${start}</strong> · ` : ''}<span class="mut">Schätzung, sobald eine Fahrt passende Intervalle enthält (3–12 min voll, z. B. CP-Test)${st ? '' : ' – bekannten Wert unter <a href="#einstellungen">Einstellungen → Startwerte</a> eintragen'}</span></span></div>`;
   return `<div class="pv"><b>VO2max</b><span><strong>≈ ${de(v.v, 0)} ml/kg/min</strong> · aus ${v.p5} W über 5 min (${de(v.wkg, 2)} W/kg bei ${de(v.kg, 0)} kg, ${esc(v.basis)}, ${actLink(v.id, v.date)})${st ? ` · <span class="mut">${start}</span>` : ''}</span></div>
-    <details><summary class="small mut">Wie genau?</summary><p class="small">${esc(E.REF.vo2)}</p></details>${st ? '' : inp}`;
+    <details><summary class="small mut">Wie genau?</summary><p class="small">${esc(E.REF.vo2)}</p></details>`;
 }
 function testsSection() {
   const P = S.profile, row = (n, v) => v || v === 0 ? `<div><span>${n}</span><b>${esc(v)}</b></div>` : '';
