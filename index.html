@@ -116,6 +116,8 @@ label.f{display:grid;gap:4px;font-size:14px;color:var(--mut)}
 label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--card);color:var(--ink);width:100%}
 .chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}
 .chk input{width:22px;height:22px;accent-color:var(--acc)}
+.mo{display:none}
+@media(max-width:600px){.phases tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding-block:8px}.phases td{padding:0;padding-inline-start:0}.phases td::before{display:none}.phases td:nth-child(2){flex:1 1 10em}.phases td:nth-child(2) .mo{font-size:13px;color:var(--mut)}.phases td:nth-child(3),.phases td:nth-child(4){display:none}.phases td:nth-child(5){flex:1 1 100%;font-size:13px;color:var(--mut)}.phases .mo{display:inline}}
 .goal{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .prio{font-family:"Barlow Condensed";font-weight:700;font-size:22px;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--acc);color:#fff}
 .prio.B{background:var(--base)}.prio.C{background:var(--trans)}
@@ -175,6 +177,8 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .upl input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .upl label.btn{display:inline-flex;align-items:center}
 .ftpc{margin:0 0 14px;border-left:6px solid var(--acc)}
+.pv{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}.pv:first-of-type{border-top:0}.pv b{font-weight:700}
+.alink{font:inherit;background:none;border:0;padding:0;cursor:pointer;color:inherit;text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:2px}
 .arow{cursor:pointer}.arow:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--run) 35%,transparent)}
 .cmrow{background:color-mix(in srgb,var(--acc) 6%,transparent);border-radius:8px;padding:8px}
@@ -309,7 +313,7 @@ function defaultState() {
   const slot = (tz, max, where, run, strength) => ({ tz, max, where, run, strength });
   return {
     version: 3, setupDone: false, updated: '', lastBackup: null,
-    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, map: 0, cs: '', vo2est: 0, durDrop: null, testLog: [] },
+    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, map: 0, cs: '', vo2est: 0, vo2start: 0, vo2startDate: '', durDrop: null, testLog: [] },
     goals: [],
     days: [
       { commute: false, rest: true, slots: [] },
@@ -357,6 +361,7 @@ const REF = {
   durHR: 'Entkopplung Leistung zu Herzfrequenz: unter 5 % gilt als gute aerobe Ausdauer – Trainerpraxis (Friel), kein validierter Grenzwert. Vergleiche nur Tests mit gleicher ERG-Einstellung.',
   run30: 'McGehee et al. 2005 (J Strength Cond Res): Das Durchschnittstempo eines 30-min-Zeitlaufs schätzte Tempo und Herzfrequenz an der Laktatschwelle ohne signifikanten Unterschied zum Labortest (27 Läufer und Triathleten).',
   cs: 'Galbraith et al. 2011: Critical Speed aus 1.200, 2.400 und 3.600 m auf der Bahn mit 30 min Pause ist sehr gut reproduzierbar (Variationskoeffizient 1,3–2 %). Kordi et al. 2019 (IJSPP): 1.200 + 3.600 m allein liefern praktisch dieselbe Critical Speed.',
+  vo2: 'Sitko et al. 2022 (IJSPP 17:9–15, 46 Straßenradfahrer): VO2max = 16,6 + 8,87 × 5-min-Leistung in W/kg. Externe Gegenprüfung (Borszcz et al. 2024, IJSPP, 49 Radfahrer): im Mittel 6,6 ml/kg/min zu niedrig, Einzelwerte von 3,8 zu hoch bis 17 zu niedrig – gut für den Verlauf, ungenau als Absolutwert.',
   cooper: 'Cooper 1968 (JAMA): Die in 12 min gelaufene Strecke korrelierte mit r = 0,90 mit der im Labor gemessenen VO2max (115 Soldaten).',
   vvar: 'Bossi et al. 2020 (IJSPP): Mit kurzen Leistungsspitzen innerhalb der Intervalle verbrachten 14 gut trainierte Radfahrer mehr Zeit über 90 % VO2max als mit gleich harten konstanten Intervallen (410 gegen 286 s), ohne dass sich die Einheit härter anfühlte. Akutstudie – ob das langfristig mehr bringt, ist nicht geprüft.',
   t58: 'Studie mit 22 gut trainierten Radfahrern (2024, frei verfügbar unter PMC11534653): 9 Wochen mit 21 Einheiten 5×8 min bei der höchsten 40-min-Leistung. Je höher der Anteil an VO2max in den Intervallen, desto größer die Verbesserungen.',
@@ -1276,8 +1281,8 @@ function eftp(acts, today, prof) {
   prof = prof || {}; const lthr = +prof.lthr || 0;
   const rad = (acts || []).filter(a => a.sport === 'rad' && !a.unreliable && a.mmp);
   let ref = null;
-  rad.filter(isFtpTest).forEach(a => { if (a.mmp[1200] && (!ref || a.date > ref.date)) ref = { v: Math.round(a.mmp[1200] * .95), date: a.date, id: a.id, basis: `FTP-Test: 95 % von ${a.mmp[1200]} W über 20 min`, src: 'test' }; });
-  (prof.ftpLog || []).forEach(l => { if (l.date && +l.v && (!ref || l.date > ref.date)) ref = { v: +l.v, date: l.date, basis: l.basis || 'von dir gesetzt', src: 'log' }; });
+  rad.filter(isFtpTest).forEach(a => { if (a.mmp[1200] && (!ref || a.date > ref.date)) ref = { v: Math.round(a.mmp[1200] * .95), date: a.date, id: a.id, aid: a.id, basis: `FTP-Test: 95 % von ${a.mmp[1200]} W über 20 min`, src: 'test' }; });
+  (prof.ftpLog || []).forEach(l => { if (l.date && +l.v && (!ref || l.date > ref.date)) ref = { v: +l.v, date: l.date, basis: l.basis || 'von dir gesetzt', src: 'log', aid: l.aid || null }; });
   if (!ref) ref = { v: +prof.ftp, date: null, basis: 'im Profil eingetragen', src: 'profil' };
   const lim = addD(today, -183), from = ref.date && ref.date > lim ? ref.date : lim;
   const cands = [];
@@ -1302,7 +1307,7 @@ function cpTrain(acts, today, prof) {
     [180, 420, 720].forEach(t => {
       const v = +a.mmp[t]; if (!v) return;
       const e = effort(a, t, lthr), tgt = e.ok ? best : unconf;
-      if (!tgt[t] || v > tgt[t].v) tgt[t] = { v, date: a.date, why: e.why };
+      if (!tgt[t] || v > tgt[t].v) tgt[t] = { v, date: a.date, why: e.why, id: a.id };
     });
   });
   if (!best[180] || !best[720]) return { missing: [180, 420, 720].filter(t => !best[t]).map(t => t / 60), unconf: [180, 420, 720].filter(t => !best[t] && unconf[t]).map(t => ({ min: t / 60, w: unconf[t].v, date: unconf[t].date, why: unconf[t].why })) };
@@ -1310,7 +1315,22 @@ function cpTrain(acts, today, prof) {
   const xs = pts.map(p => 1 / p[0]), ys = pts.map(p => p[1]), mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
   const w = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0), cp = Math.round(my - w * mx);
   const ok = cp > 50 && w >= 5000 && w <= 45000 && cp < best[720].v;
-  return { cp, wprime: Math.round(w), ok, pts: pts.map(p => ({ min: p[0] / 60, w: p[1], date: best[p[0]].date, why: best[p[0]].why })) };
+  return { cp, wprime: Math.round(w), ok, pts: pts.map(p => ({ min: p[0] / 60, w: p[1], date: best[p[0]].date, why: best[p[0]].why, id: best[p[0]].id })) };
+}
+/* VO2max-Schätzung aus der 5-min-Leistung (Sitko et al. 2022, IJSPP 17:9–15): VO2max = 16,6 + 8,87 × W/kg über 5 min.
+   5-min-Leistung: bestätigter 5-min-Maximalversuch der letzten 90 Tage oder – aus dem CP-Test 3/7/12 min – das CP-Modell
+   (P = CP + W′/300 s; das Modell gilt für 2–15 min). Der höhere Wert zählt, weil beide nur Untergrenzen der echten Leistung sind. */
+function vo2Est(acts, today, prof, cpT) {
+  const kg = +(prof || {}).weight || 0; if (!kg) return null;
+  const from = addD(today, -90), lthr = +prof.lthr || 0, c = [];
+  if (cpT && cpT.ok) { const last = cpT.pts.reduce((m, p) => p.date > m.date ? p : m, cpT.pts[0]); c.push({ p5: Math.round(cpT.cp + cpT.wprime / 300), date: last.date, id: last.id, basis: 'CP-Modell aus 3/7/12 min', pts: cpT.pts }); }
+  (acts || []).forEach(a => {
+    if (a.date < from || a.sport !== 'rad' || a.unreliable || !a.mmp || !+a.mmp[300]) return;
+    if (effort(a, 300, lthr).ok === true) c.push({ p5: +a.mmp[300], date: a.date, id: a.id, basis: 'beste 5 min (Maximalversuch)' });
+  });
+  if (!c.length) return null;
+  const b = c.sort((x, y) => y.p5 - x.p5)[0], wkg = b.p5 / kg;
+  return Object.assign(b, { wkg: Math.round(wkg * 100) / 100, v: Math.round((16.6 + 8.87 * wkg) * 10) / 10, kg });
 }
 /* Erwartete Werte einer geplanten Einheit – Vorschlag für „Als erledigt markieren“. Puls und km sind grobe Schätzungen. */
 function expectOf(s, st) {
@@ -1524,6 +1544,7 @@ function planAll(st, today, acts) {
   r.hist = hist; r.taper = goalA ? { goal: goalA, factor: best.tf, form: best.f } : null;
   r.eftp = eftp(acts, today, st.profile);
   r.cpTrain = cpTrain(acts, today, st.profile);
+  r.vo2 = vo2Est(acts, today, st.profile, r.cpTrain);
   r.goalForms = goalsSorted(st, today).map(g => ({ g, form: formOn(r, g.start) }));
   return r;
 }
@@ -1777,10 +1798,16 @@ function analyze(buf, prof) {
     let z1 = 0, z2 = 0, z3 = 0; for (const v of P) { if (v < .75 * ftp) z1++; else if (v <= ftp) z2++; else z3++; }
     const n = P.length;
     Object.assign(out, { avgP: Math.round(avgP), np: Math.round(np), IF: Math.round(IF * 100) / 100, tss: Math.round(dur * np * IF / (ftp * 3600) * 100), tssSrc: 'Leistung', mmp, mmpHR, efforts, tid: [z1 / n, z2 / n, z3 / n].map(x => Math.round(x * 1000) / 10), ftpUsed: ftp });
-    if (dur >= 3600 && hrv.length > P.length * .8) {
-      const half = Math.floor(n / 2), ef = (a, b) => { let ps = 0, hs = 0, c = 0; for (let i = a; i < b; i++) { if (HR[i] > 0) { ps += P[i]; hs += HR[i]; c++; } } return c ? ps / hs : 0; };
-      const e1 = ef(0, half), e2 = ef(half, n);
-      if (e1 > 0) out.decoupling = Math.round((e1 - e2) / e1 * 1000) / 10;
+    // Entkopplung (Pw:HR): nur der Hauptteil – Einrollen und Ausrollen zählen nicht, weil der Puls dort der Leistung hinterherläuft
+    // bzw. schon abfällt (Friel; TrainingPeaks). Dauer von Ein-/Ausrollen aus der geplanten Einheit (prof.trim), sonst 15/10 min (Trainerpraxis).
+    if (hrv.length > P.length * .8) {
+      const tr = (typeof prof.trim === 'function' && prof.trim(out.date, sport)) || { wu: 900, cd: 600, src: 'std' };
+      const a0 = Math.min(n, Math.max(600, tr.wu)), b0 = Math.max(a0, n - Math.max(0, tr.cd));
+      if (b0 - a0 >= 45 * 60) {
+        const half = a0 + Math.floor((b0 - a0) / 2), ef = (a, b) => { let ps = 0, hs = 0, c = 0; for (let i = a; i < b; i++) { if (HR[i] > 0) { ps += P[i]; hs += HR[i]; c++; } } return c ? ps / hs : 0; };
+        const e1 = ef(a0, half), e2 = ef(half, b0);
+        if (e1 > 0) { out.decoupling = Math.round((e1 - e2) / e1 * 1000) / 10; out.decWin = { wu: Math.round(a0 / 60), cd: Math.round((n - b0) / 60), main: Math.round((b0 - a0) / 60), src: tr.src || 'plan' }; }
+      }
     }
     // Profil für die Grafik (max. 120 Punkte)
     const step = Math.max(1, Math.floor(n / 120)); const prof2 = [];
@@ -2060,7 +2087,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 m';
+const APP_VERSION = '9.12.2026 n';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2187,7 +2214,7 @@ async function gdPull() {
     const prev = new Map(ACTS.map(a => [a.id, +a.edited || 0]));
     gdApplying = true;
     if (!(gdState && gdState.adopted) && d.state) {                 // erster Abgleich: Stand der eigenständigen App gilt
-      const raw = plain(d.state); S = merge(E.defaultState(), raw); upgrade(raw); S.updated = new Date().toISOString();
+      const raw = plain(d.state); dropPend(); S = merge(E.defaultState(), raw); upgrade(raw); S.updated = new Date().toISOString();
       try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
       await gdMeta({ adopted: new Date().toISOString() });
     }
@@ -2242,6 +2269,7 @@ async function saveChat() {
 }
 /* ---------- Planung ---------- */
 function replan() {
+  if (PEND) return;   // offene Rückfrage: Plan bleibt beim bestätigten Stand
   // Bezugsdatum für „Aktuell Stunden/Woche“: ab hier wächst der Umfang Belastungswoche für Belastungswoche
   if (S.setupDone && !S.profile.hoursDate) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
   try { PLAN = E.planAll(S, today, ACTS); } catch (e) { console.error(e); PLAN = null; }
@@ -2361,7 +2389,7 @@ function openSession(id) {
   const ftp = +S.profile.ftp;
   let body = '';
   if (s.sport === 'rad') body = `<div class="steplist">${s.steps.map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[3])}</span><b>${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W</b></div>`).join('')}</div>`;
-  else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(runRow).join('')}</div><p class="small mut">Vorgabe ist der Puls – bei uns ist es zu hügelig für ein festes Tempo. Das Tempo gilt nur im Flachen als Richtwert. Puls aus Schwellen-HF ${+S.profile.lthr || '–'} und HF max ${+S.profile.hrMax || '–'}, Tempo aus deiner Laufschwelle ${esc(S.profile.runThreshold)} /km. Bergauf ruhig gehen, wenn der Puls sonst zu hoch geht.</p>`;
+  else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(runRow).join('')}</div>`;
   else if (s.sport === 'kraft') body = `<p>${esc(s.note)}</p><div class="steplist">${s.list.map(e => `<div><b>•</b><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></div>`).join('')}</div>`;
   else body = `<p>${esc(s.why)}</p>`;
   const food = s.sport === 'rad' && s.min >= 90 ? `<p><strong>Verpflegung:</strong> 60–90 g Kohlenhydrate pro Stunde (${esc(E.REF.ernaehr)})</p>` : '';
@@ -2442,7 +2470,38 @@ function removeAct(id) {
   gdSoon();
 }
 function fmtD(m) { return m < 1 ? Math.round(m * 60) + ' s' : (Math.round(m * 10) / 10).toString().replace('.', ',') + ' min'; }
-function closeDlg() { $('#dlg').classList.remove('open'); }
+function closeDlg() { $('#dlg').classList.remove('open'); if (PEND) pendRevert(); }
+/* ---------- Rückfrage, bevor eine Einstellung den Plan ändert ----------
+   Jede Einstellung wird zuerst nur probeweise eingeplant. Bleibt der Plan gleich (z. B. Gewicht, Ruhepuls), wird sie still gespeichert.
+   Ändert sie den Plan, fragt die App mit dem Grund nach; „Nein“ (oder Schließen) nimmt die Änderung zurück. */
+let PEND = null;
+function planSig(P) { const m = {}; if (P) P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= today) m[d.date] = d.sessions.map(x => [x.sport, x.title, x.min, x.tz || '', x.where || ''].join('/')).join(','); })); return m; }
+function settingChanged(reason, snap) {
+  if (!S.setupDone || !PLAN || !snap) { save(); return; }
+  let cand = null; try { cand = E.planAll(plain(S), today, ACTS); } catch (e) { }
+  const a = planSig(PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
+  const zk = p => ['ftp', 'lthr', 'hrMax', 'runThreshold'].map(k => String(p[k])).join('|'), zones = zk(JSON.parse(snap).profile) !== zk(S.profile);   // Watt-/Pulsvorgaben aller Einheiten
+  if (cand && !ch.length && !zones) { save(); return; }
+  PEND = { snap };
+  const first = ch[0] ? E.pD(ch[0]) : null;
+  $('#dlgIn').innerHTML = `<span class="tag">Plan anpassen?</span>
+    <h2 id="dlgT">Soll der Plan angepasst werden?</h2>
+    <p><strong>Geändert:</strong> ${esc(reason)}</p>
+    ${zones ? '<p class="small mut">Das ändert die Watt- bzw. Pulsvorgaben aller kommenden Einheiten.</p>' : ''}
+    ${first ? `<p class="small mut">Das ändert den Plan an ${ch.length} ${ch.length === 1 ? 'Tag' : 'Tagen'}, zuerst am ${E.DOWL[(first.getDay() + 6) % 7]}, ${dfmt(ch[0])}.</p>` : ''}
+    <div class="row"><button class="btn pri" data-act="pendok">Ja, Plan anpassen</button><button class="btn" data-act="pendno">Nein, zurücknehmen</button></div>`;
+  $('#dlg').classList.add('open');
+}
+function pendRevert() { if (!PEND) return; S = JSON.parse(PEND.snap); PEND = null; replan(); route(true); toast('Änderung zurückgenommen – Plan unverändert'); }
+function dropPend() { if (PEND) { PEND = null; $('#dlg').classList.remove('open'); } }   // neuerer Stand von einem anderen Gerät ersetzt den Entwurf
+/* Grund für die Rückfrage aus dem Formular: Abschnitt · Tag · Feld: alt → neu */
+function fieldReason(el, old, v) {
+  const sec = el.closest('section'), h = sec && sec.querySelector('h2'), wd = el.closest('.wd'), dh = wd && wd.querySelector('h3'), lab = el.closest('label');
+  const name = lab ? [...lab.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim() : el.dataset.k;
+  const fmt = x => el.type === 'checkbox' ? (x ? 'an' : 'aus') : el.tagName === 'SELECT' ? (([...el.options].find(o => o.value === String(x)) || {}).text || String(x)) : (x === '' || x == null ? 'leer' : String(x));
+  return [h && h.textContent.trim(), dh && dh.textContent.trim(), name].filter(Boolean).join(' · ') + (el.type === 'checkbox' ? ': ' + fmt(v) : `: ${fmt(old)} → ${fmt(v)}`);
+}
+const secName = el => { const sec = el && el.closest('section'), h = sec && sec.querySelector('h2'); return h ? h.textContent.trim() : ''; };
 
 async function download(name, data) {
   if (!dl && SA) {
@@ -2465,8 +2524,8 @@ function viewSeason() {
   <p class="mut">Jeder Balken ist eine Woche geplanter Ausdauerumfang; die Linie zeigt die erwartete Fitness (CTL), Flaggen markieren deine Saisonziele.</p>
   <div class="pfig" id="pfig"><svg id="psvg" role="img" aria-label="Saisonprofil: Wochenumfang, Fitness und Rennen"></svg></div>
   <div class="legend">${Object.keys(E.PHASE).map(k => `<span class="tag ph-${E.PHASE[k].c}">${E.PHASE[k].n}</span>`).join('')}<span class="tag" style="--c:var(--ink)">Fitness (CTL)</span></div>
-  <table class="stack"><thead><tr><th>Phase</th><th>Zeitraum</th><th class="r">Wochen</th><th class="r">Ausdauer/Woche</th><th>Schwerpunkt</th></tr></thead><tbody>
-  ${segs.map(g => `<tr><td><span class="tag ph-${E.PHASE[g.phase].c}">${E.PHASE[g.phase].n}</span></td><td>${dfmt(g.from)} – ${dfmt(E.addD(g.to, 6))}${g.goal ? ' · ' + esc(g.goal.name) : ''}</td><td class="r">${g.n}</td><td class="r">${H(g.min)}${g.max !== g.min ? '–' + H(g.max) : ''} h</td><td>${esc(E.PHASE[g.phase].txt)}</td></tr>`).join('')}
+  <table class="stack phases"><thead><tr><th>Phase</th><th>Zeitraum</th><th class="r">Wochen</th><th class="r">Ausdauer/Woche</th><th>Schwerpunkt</th></tr></thead><tbody>
+  ${segs.map(g => `<tr><td><span class="tag ph-${E.PHASE[g.phase].c}">${E.PHASE[g.phase].n}</span></td><td>${dfmt(g.from)} – ${dfmt(E.addD(g.to, 6))}${g.goal ? ' · ' + esc(g.goal.name) : ''}<span class="mo"><br>${g.n} ${g.n === 1 ? 'Woche' : 'Wochen'} · ${H(g.min)}${g.max !== g.min ? '–' + H(g.max) : ''} h/Woche</span></td><td class="r">${g.n}</td><td class="r">${H(g.min)}${g.max !== g.min ? '–' + H(g.max) : ''} h</td><td>${esc(E.PHASE[g.phase].txt)}</td></tr>`).join('')}
   </tbody></table>
   <div class="form" id="ziele">${fGoals()}</div>
   <details class="card planrules" style="margin-top:22px"><summary><strong>So plant die App die Periodisierung</strong> – Phasen, Umfang und Schlüsseleinheiten</summary>${planRulesHtml()}</details></div>`;
@@ -2487,12 +2546,35 @@ function planRulesHtml() {
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) wie in TrainingPeaks, aus TSS.</li>
   </ol>`;
 }
+/* Beschriftung der Saisonziele: neben der Flagge, ohne Überlappung – passt ein Name nicht in die erste Zeile, kommt er in eine zweite darüber, notfalls gekürzt */
+function goalLabels(W, xOf) {
+  const cw = 6.9, rows = [[], []], list = [];
+  (S.goals || []).slice().sort((a, b) => a.start < b.start ? -1 : 1).forEach(g => {
+    const x = xOf(g); if (x == null) return;
+    const name = String(g.name);
+    let placed = null;
+    for (let row = 0; row < 2 && !placed; row++) {
+      for (let len = Math.min(name.length, 34); len >= 8 && !placed; len -= 2) {
+        const txt = len < name.length ? name.slice(0, len - 1).trim() + '…' : name, w = txt.length * cw;
+        const opts = [[x + 18, x + 18 + w, 'start', x + 18], [x - 4 - w, x - 4, 'end', x - 4]];
+        for (const [a, b, anchor, tx] of opts) {
+          if (a < 2 || b > W - 2) continue;
+          if (rows[row].some(r => a < r[1] + 8 && b > r[0] - 8)) continue;
+          placed = { row, txt, anchor, tx }; rows[row].push([a, b]); break;
+        }
+      }
+    }
+    list.push(Object.assign({ x, g, row: 0, txt: '' }, placed || {}));
+  });
+  return { list, rows: rows[1].length ? 2 : 1 };
+}
 let roP = null;
 function drawProfile() {
   const s = $('#psvg'); if (!s || !PLAN) return;
   const draw = () => {
     const W = s.clientWidth, Hh = s.clientHeight; if (!W) return;
-    const pad = { l: 34, r: 34, t: 34, b: 26 };
+    const gl = goalLabels(W, g => { const i = PLAN.weeks.findIndex(w => g.start >= w.week.start && g.start <= E.addD(w.week.start, 6)); return i < 0 ? null : 34 + i * (W - 68) / PLAN.weeks.length + (W - 68) / PLAN.weeks.length / 2; });
+    const pad = { l: 34, r: 34, t: gl.rows > 1 ? 52 : 34, b: 26 };
     const n = PLAN.weeks.length, bw = (W - pad.l - pad.r) / n;
     const maxH = Math.max(...PLAN.weeks.map(w => w.totals.endu)) / 60 || 1;
     const hmax = Math.ceil(maxH / 4) * 4;
@@ -2512,12 +2594,10 @@ function drawProfile() {
     const pts = PLAN.weeks.map((wp, i) => wp.endFit ? `${(pad.l + i * bw + bw / 2).toFixed(1)},${yc(wp.endFit.ctl).toFixed(1)}` : null).filter(Boolean).join(' ');
     o += `<polyline points="${pts}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
     o += `<text x="${W - pad.r + 6}" y="${yc(cmax) + 4}" font-size="11" fill="var(--mut)">${cmax}</text><text x="${W - pad.r + 6}" y="${yc(0) + 4}" font-size="11" fill="var(--mut)">0</text>`;
-    let lastX = -999;
-    (S.goals || []).slice().sort((a, b) => a.start < b.start ? -1 : 1).forEach(g => {
-      const i = PLAN.weeks.findIndex(w => g.start >= w.week.start && g.start <= E.addD(w.week.start, 6)); if (i < 0) return;
-      const x = pad.l + i * bw + bw / 2;
-      o += `<line x1="${x}" x2="${x}" y1="${pad.t - 22}" y2="${y(0)}" stroke="var(--ink)" stroke-dasharray="3 3"/><path d="M${x} ${pad.t - 24}h14l-4 5 4 5h-14z" fill="${g.prio === 'A' ? 'var(--acc)' : g.prio === 'B' ? 'var(--base)' : 'var(--trans)'}"/>`;
-      if (x - lastX > 90) { const right = x > W - 140; o += `<text x="${right ? x - 4 : x + 18}" y="${pad.t - 14}" font-size="12" font-weight="600" fill="var(--ink)" text-anchor="${right ? 'end' : 'start'}">${esc(String(g.name).slice(0, 22))}</text>`; lastX = x; }
+    gl.list.forEach(L => {
+      const x = L.x, g = L.g, top = pad.t - 24 - L.row * 18;
+      o += `<line x1="${x}" x2="${x}" y1="${top}" y2="${y(0)}" stroke="var(--ink)" stroke-dasharray="3 3"/><path d="M${x} ${pad.t - 24}h14l-4 5 4 5h-14z" fill="${g.prio === 'A' ? 'var(--acc)' : g.prio === 'B' ? 'var(--base)' : 'var(--trans)'}"/>`;
+      if (L.txt) o += `<text x="${L.tx}" y="${pad.t - 14 - L.row * 18}" font-size="12" font-weight="600" fill="var(--ink)" text-anchor="${L.anchor}">${esc(L.txt)}</text>`;
     });
     s.innerHTML = o;
   };
@@ -2531,17 +2611,17 @@ function fGoals() {
   const has = n => (S.goals || []).some(g => g.name === n);
   const sugg = [['Race Across Germany Nord/Süd', '2027-07-23', '2027-07-25', 'rad', 1100, 'A'], ['Alb-Packa', '2027-05-07', '2027-05-08', 'gravel', '', 'B']].filter(x => !has(x[0]));
   return `<section><h2>Deine Saisonziele</h2>
-  <p class="note">A = Hauptziel mit 2 Wochen Taper. B = wichtiges Rennen mit kurzer Entlastung davor. C = Trainingsrennen, wird wie eine lange Ausfahrt eingeplant. Lauf-Ziele (z. B. Marathon oder Lauf-Ultra 2027) trägst du mit Sportart „Lauf“ ein.</p>
+  <p class="note">A = Hauptziel mit 2 Wochen Taper. B = wichtiges Rennen mit kurzer Entlastung davor. C = Trainingsrennen, wird wie eine lange Ausfahrt eingeplant. Lauf-Ziele mit Sportart „Lauf“.</p>
   ${list.map(g => `<div class="goal"><div class="prio ${esc(g.prio)}">${esc(g.prio)}</div><div><strong>${esc(g.name)}</strong><div class="small mut">${dfmt(g.start)}${g.end && g.end !== g.start ? ' – ' + dfmt(g.end) : ''} ${E.pD(g.start).getFullYear()} · ${SPORT[g.sport] || ''}${g.km ? ' · ' + (+g.km) + ' km' : ''}</div></div><button class="btn sm" data-act="delgoal" data-id="${esc(g.id)}">Entfernen</button></div>`).join('') || '<p class="mut">Noch keine Ziele eingetragen.</p>'}
   ${sugg.length && isOwner ? `<p class="note">Vorschläge aus deinen bisherigen Angaben (bitte Daten prüfen):</p><div class="row">${sugg.map((x, i) => `<button class="btn sm" data-act="sugg" data-i="${i}">+ ${esc(x[0])}</button>`).join('')}</div>` : ''}
-  <div class="card" style="margin-top:12px"><div class="grid">
+  ${goalForm || !list.length ? `<div class="card" style="margin-top:12px"><div class="grid">
     <label class="f">Name<input id="gN" autocomplete="off" placeholder="z. B. Peaks & Plains"></label>
     <label class="f">Start<input id="gS" type="date"></label>
     <label class="f">Ende<input id="gE" type="date"></label>
     <label class="f">Sportart<select id="gT"><option value="rad">Rad</option><option value="gravel">Gravel</option><option value="lauf">Lauf</option></select></label>
     <label class="f">Distanz (km)<input id="gK" type="number" inputmode="decimal" min="0"></label>
     <label class="f">Priorität<select id="gP"><option>A</option><option selected>B</option><option>C</option></select></label>
-  </div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="addgoal">Ziel hinzufügen</button></div></div></section>`;
+  </div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="addgoal">Ziel speichern</button>${list.length ? '<button class="btn" data-act="goalform" data-v="0">Abbrechen</button>' : ''}</div></div>` : '<div class="row" style="margin-top:12px"><button class="btn" data-act="goalform" data-v="1">+ Ziel hinzufügen</button></div>'}</section>`;
 }
 const num = (k, lbl, v, extra) => `<label class="f">${lbl}<input type="number" inputmode="decimal" data-k="${k}" value="${esc(v)}" ${extra || ''}></label>`;
 function profFitFigs(h) {
@@ -2647,12 +2727,12 @@ function viewSetup() {
 }
 function viewPerf() {
   const e = PLAN && PLAN.eftp;
-  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Änderungen werden sofort gespeichert und der Plan neu berechnet.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Eine bestätigte Maximalleistung deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
+  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Ändert eine Angabe den Plan, fragt die App vorher nach.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Eine bestätigte Maximalleistung deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
   ${fProfile()}${testsSection()}</div>`;
 }
 /* ---------- Einstellungen: alles, was man selten braucht ---------- */
 function viewPrefs() {
-  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einstellungen</h1><p class="mut">Seltener gebrauchte Einstellungen. Änderungen werden sofort gespeichert und der Plan neu berechnet.</p>
+  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einstellungen</h1><p class="mut">Seltener gebrauchte Einstellungen. Ändert eine Angabe den Plan, fragt die App vorher nach.</p>
   ${fSeed()}
   ${fVolCap()}${fBikePrefs()}${fRunStrength()}
   ${SA ? icuSection() + storageSection() : ''}${backupSection()}${appSection()}
@@ -2925,37 +3005,41 @@ async function doRestore() {
   if (db && COL) { setSync('Aktivitäten werden gespeichert …'); for (const a of incoming) { try { await db.doc(COL + '/act_' + a.id).set(JSON.parse(JSON.stringify(a))); } catch (e) { bad++; } } setSync(bad ? bad + ' Aktivitäten nur lokal' : 'gespeichert'); }
   toast(`Sicherung eingespielt: ${incoming.length} Aktivitäten`);
 }
+/* Leistungswerte kompakt: Wert, Herkunft (Aktivität antippbar), Handlungsbedarf – Erklärungen stehen in der Bibliothek */
+const actLink = (id, date, txt) => id && ACTS.some(a => a.id === id) ? `<button type="button" class="alink" data-aid="${esc(id)}">${txt || dfmt(date)}</button>` : (txt || dfmt(date));
 function ftpCard() {
   const e = PLAN && PLAN.eftp; if (!e) return '';
   const ftp = +S.profile.ftp, r = e.ref, c = e.conf, up = c && c.v > ftp * 1.03;
   const wk = e.testAge != null ? Math.round(e.testAge / 7) : null;
-  const line = x => `<li>${dfmt(x.date)}${x.file ? ' · ' + esc(x.file) : ''}: beste ${x.min} min ${x.p} W → ${x.v} W (${esc(x.basis)}) – <span class="${x.ok ? '' : 'mut'}">${x.ok ? '✓ gewertet' : 'nicht gewertet'}: ${esc(x.why)}</span></li>`;
-  return `<div class="card ftpc"><strong>FTP-Referenz: ${r.v} W</strong> <span class="mut">(${esc(r.basis)}${r.date ? ', ' + dfmt(r.date) : ''})</span>
-    ${up ? `<p>Seit dem ${r.src === 'test' ? 'Test' : 'letzten Wert'} bist du voll gefahren und lagst höher: <strong>${c.v} W</strong> (${esc(c.basis)}, ${dfmt(c.date)}; ${esc(c.why)}). Das sind +${Math.round((c.v - ftp) / ftp * 100)} % gegenüber ${ftp} W.</p><button class="btn pri" data-act="ftpok" data-v="${c.v}" data-basis="${esc(c.basis + ', ' + c.date)}">FTP auf ${c.v} W setzen</button>`
-      : `<p class="small">Seitdem keine bestätigte Maximalleistung, die darüber liegt – die Testwerte bleiben gültig. Grundlagenfahrten liefern keine neuen Bestwerte; das ist normal.${Math.abs(r.v - ftp) > ftp * .01 ? ` Eingetragen sind ${ftp} W.` : ''}</p>`}
-    ${wk != null && wk >= 8 ? `<p class="small">Der Test ist ${wk} Wochen alt. Die Form kann sich seitdem in beide Richtungen verändert haben – der nächste Test im Plan schafft Klarheit.</p>` : ''}
-    ${e.cands.length ? `<details><summary class="small">Geprüfte Abschnitte seit ${dfmt(e.since)}</summary><ul class="refs small">${e.cands.map(line).join('')}</ul></details>` : ''}
-    <p class="note">Gewertet wird ein Abschnitt nur, wenn er wirklich stramm gefahren war: aus einem Test, von dir markiert – oder fast durchgehend hart (≥ 88 % FTP) und mit einem Puls ab ${S.profile.lthr ? Math.round(.94 * S.profile.lthr) : '–'} (94 % deines Schwellenpulses, Untergrenze von Friels Zone 4). Das ist eine Praxisregel – nach vielen Stunden im Sattel kann der Puls trotz voller Anstrengung niedriger bleiben. Dann die Fahrt öffnen und „voll gefahren“ ankreuzen. Formeln: 95 % der besten 20 min (Allen &amp; Coggan) bzw. 90 % der besten 8 min (Carmichael); die 8-min-Formel liegt in Studien eher zu hoch.</p></div>`;
+  const line = x => `<li>${actLink(x.id, x.date)}: ${x.min} min ${x.p} W → ${x.v} W – <span class="${x.ok ? '' : 'mut'}">${x.ok ? '✓' : '✗'} ${esc(x.why)}</span></li>`;
+  return `<div class="pv"><b>FTP</b><span><strong>${r.v} W</strong> · ${esc(r.basis)}${r.date ? ', ' + actLink(r.aid, r.date) : ''}${wk != null && wk >= 8 ? ` <span class="mut">(${wk} Wochen alt)</span>` : ''}</span></div>
+    ${up ? `<p class="small">Bestätigter Maximalversuch: <strong>${c.v} W</strong> (${esc(c.basis)}, ${actLink(c.id, c.date)}) <button class="btn sm pri" data-act="ftpok" data-v="${c.v}" data-aid="${esc(c.id || '')}" data-basis="${esc(c.basis + ', ' + c.date)}">FTP auf ${c.v} W setzen</button></p>` : ''}
+    ${e.cands.length ? `<details><summary class="small mut">Geprüfte Abschnitte seit ${dfmt(e.since)}</summary><ul class="refs small">${e.cands.map(line).join('')}</ul></details>` : ''}`;
 }
 function cpCard() {
   const c = PLAN && PLAN.cpTrain; if (!c) return '';
-  if (c.missing) return `<div class="card ftpc"><strong>CP aus deinen Fahrten</strong><p class="small">Noch nicht berechenbar: Es fehlen bestätigte Maximalversuche über ${c.missing.map(m => m + ' min').join(', ')} aus den letzten 90 Tagen.</p>${c.unconf && c.unconf.length ? `<p class="small mut">Nicht gewertet: ${c.unconf.map(u => `${u.min} min ${u.w} W (${dfmt(u.date)}) – ${esc(u.why)}`).join(' · ')}</p>` : ''}</div>`;
+  if (c.missing) return `<div class="pv"><b>CP</b><span class="mut">fehlt noch: Maximalversuch über ${c.missing.map(m => m + ' min').join(', ')} (CP-Test 3/7/12 min)</span></div>`;
   const saved = +S.profile.cp === c.cp && +S.profile.wprime === c.wprime;
-  return `<div class="card ftpc"><strong>CP aus deinen Fahrten: ${c.cp} W · W′ ${de(c.wprime / 1000)} kJ</strong>
-    <p class="small mut">Aus deinen besten Leistungen der letzten 90 Tage: ${c.pts.map(p => `${p.min} min ${p.w} W (${dfmt(p.date)}, ${esc(p.why)})`).join(' · ')}.</p>
-    ${c.ok ? '' : '<p class="small">Die Werte ergeben keine stimmige Kurve – vermutlich war nicht jede Dauer wirklich maximal gefahren.</p>'}
-    <p class="note">Gewertet werden nur Abschnitte, die stramm gefahren waren (Test, deine Markierung oder durchgehend hart mit Puls ab 94 % der Schwelle). In der Studie lag der Schätzfehler aus Trainings- und Renndaten bei rund 5 %. Die App plant weiter mit der FTP.</p>
-    ${c.ok ? `<button class="btn${saved ? '' : ' pri'}" data-act="cpsave" data-v="${c.cp}" data-w="${c.wprime}" ${saved ? 'disabled' : ''}>${saved ? '✓ gespeichert' : 'Als CP und W′ speichern'}</button>` : ''}</div>`;
+  return `<div class="pv"><b>CP</b><span><strong>${c.cp} W · W′ ${de(c.wprime / 1000)} kJ</strong> · aus ${c.pts.map(p => `${p.min} min ${p.w} W (${actLink(p.id, p.date)})`).join(', ')}${c.ok ? '' : ' <span class="mut">– keine stimmige Kurve, nicht jede Dauer war maximal</span>'}</span></div>
+    ${c.ok && !saved ? `<div class="row"><button class="btn sm pri" data-act="cpsave" data-v="${c.cp}" data-w="${c.wprime}">Als CP und W′ speichern</button></div>` : ''}`;
+}
+function vo2Card() {
+  const v = PLAN && PLAN.vo2, P = S.profile, st = +P.vo2start;
+  const start = st ? `${de(st, 0)} ml/kg/min Startwert${P.vo2startDate ? ' (' + dfmt(P.vo2startDate) + ')' : ''}` : '';
+  const inp = `<label class="inl">Startwert (z. B. von der Uhr)<input type="number" inputmode="decimal" data-k="profile.vo2start" value="${st || ''}" placeholder="ml/kg/min" style="width:7em"></label>`;
+  if (!v) return `<div class="pv"><b>VO2max</b><span>${st ? `<strong>${start}</strong>` : '<span class="mut">noch keine Schätzung</span>'} · <span class="mut">Rad-Schätzung nach dem CP-Test (5-min-Leistung)</span></span></div>${inp}`;
+  return `<div class="pv"><b>VO2max</b><span><strong>≈ ${de(v.v, 0)} ml/kg/min</strong> · aus ${v.p5} W über 5 min (${de(v.wkg, 2)} W/kg bei ${de(v.kg, 0)} kg, ${esc(v.basis)}, ${actLink(v.id, v.date)})${st ? ` · <span class="mut">${start}</span>` : ''}</span></div>
+    <details><summary class="small mut">Wie genau?</summary><p class="small">${esc(E.REF.vo2)}</p></details>${st ? '' : inp}`;
 }
 function testsSection() {
   const P = S.profile, row = (n, v) => v || v === 0 ? `<div><span>${n}</span><b>${esc(v)}</b></div>` : '';
-  const rows = [row('FTP', P.ftp + ' W'), row('Critical Power', P.cp ? P.cp + ' W' : ''), row('W′', P.wprime ? de(P.wprime / 1000) + ' kJ' : ''), row('MAP', P.map ? P.map + ' W' : ''), row('Durability (20 min, Abfall)', P.durDrop != null ? '−' + de(P.durDrop) + ' %' : ''), row('Laufschwelle', P.runThreshold + ' /km'), row('Critical Speed', P.cs ? P.cs + ' /km' : ''), row('VO2max (Schätzung)', P.vo2est ? P.vo2est + ' ml/kg/min' : '')].join('');
+  const rows = [row('FTP', P.ftp + ' W'), row('Critical Power', P.cp ? P.cp + ' W' : ''), row('W′', P.wprime ? de(P.wprime / 1000) + ' kJ' : ''), row('MAP', P.map ? P.map + ' W' : ''), row('Durability (20 min, Abfall)', P.durDrop != null ? '−' + de(P.durDrop) + ' %' : ''), row('Laufschwelle', P.runThreshold + ' /km'), row('Critical Speed', P.cs ? P.cs + ' /km' : ''), row('VO2max (Schätzung)', PLAN && PLAN.vo2 ? '≈ ' + Math.round(PLAN.vo2.v) + ' ml/kg/min (Rad, 5 min)' : P.vo2est ? P.vo2est + ' ml/kg/min' : +P.vo2start ? P.vo2start + ' ml/kg/min (Startwert)' : '')].join('');
   const log = (P.testLog || []).slice(-8).reverse();
   return `<section><h2>Testergebnisse</h2><p class="note">Tests findest du in der <a href="#bibliothek">Bibliothek</a> unter „Leistungstests“ – dort auswerten und Ergebnisse übernehmen.</p>
   <div class="steplist kv">${rows}</div>
   ${log.length ? `<p class="small mut" style="margin-top:8px">Zuletzt: ${log.map(l => `${dfmt(l.date)} ${esc(l.test)} → ${esc(l.v)}`).join(' · ')}</p>` : ''}</section>`;
 }
-let availTab = 'cur';
+let availTab = 'cur', goalForm = false;
 function needHtml(ws, name) {
   const wp = PLAN && PLAN.weeks.find(x => x.week.start === ws); if (!wp) return '<p id="avneed"></p>';
   const tight = wp.more && wp.more.items.length;
@@ -3025,7 +3109,17 @@ function viewCal() {
 }
 
 /* ---------- Fortschritt ---------- */
-const fitProf = () => ({ ftp: S.profile.ftp, lthr: S.profile.lthr, hrMax: S.profile.hrMax, restHr: +S.profile.restHr || 50, tp: E.paceSec(S.profile.runThreshold) || 0, ftpLog: S.profile.ftpLog });
+/* Ein-/Ausrollen der geplanten Radeinheit des Tages – für die Entkopplung zählt nur der Hauptteil */
+function trimFor(date, sport) {
+  if (sport !== 'rad' || !PLAN) return null;
+  const d = findDay(date); if (!d) return null;
+  const ss = d.sessions.filter(x => x.sport === 'rad' && x.steps && x.steps.length); if (ss.length !== 1) return null;   // mehrere Radeinheiten (z. B. Pendeln): Standardwerte
+  const st = ss[0].steps; let wu = 0, cd = 0;
+  for (const x of st) { if (/^Ein(rollen|fahren)/i.test(x[3] || '')) wu += x[0]; else break; }
+  for (let i = st.length - 1; i > 0; i--) { if (/^Aus(rollen|fahren)/i.test(st[i][3] || '')) cd += st[i][0]; else break; }
+  return { wu: Math.round(wu * 60), cd: Math.round(cd * 60), src: 'plan' };
+}
+const fitProf = () => ({ trim: trimFor, ftp: S.profile.ftp, lthr: S.profile.lthr, hrMax: S.profile.hrMax, restHr: +S.profile.restHr || 50, tp: E.paceSec(S.profile.runThreshold) || 0, ftpLog: S.profile.ftpLog });
 async function importFit(files) {
   if (!files || !files.length) return;
   let ok = 0, bad = [], repl = 0;
@@ -3053,30 +3147,25 @@ async function storeAct(a) {
 function viewProgress() {
   if (!PLAN) return '<p>Kein Plan.</p>';
   const h = PLAN.hist, tsb = h.ctl - h.atl;
-  const last = ACTS.slice().sort((a, b) => b.start - a.start)[0];
-  const stale = last ? E.diffDays(last.date, today) : null;
   const ftp = +S.profile.ftp;
   const list = ACTS.slice().sort((a, b) => b.start - a.start).slice(0, 40);
   const forms = (PLAN.goalForms || []).map(x => `<li><strong>${esc(x.g.name)}</strong> (${esc(x.g.prio)}): erwartete Form am Start ${x.form == null ? '–' : (x.form > 0 ? '+' : '') + Math.round(x.form)}</li>`).join('');
+  const sync = SA ? (icuOn() ? `intervals.icu aktiv${ICU.pullAt ? ' · zuletzt geholt ' + new Date(ICU.pullAt).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : ''} <button class="btn sm" data-act="icusync">Jetzt holen</button>` : `keine – <a href="#einstellungen">intervals.icu verbinden</a>`) : 'keine (nur Datei-Upload)';
   return `
-  <p class="mut">Lade nach dem Training die FIT-Datei hoch, zum Beispiel aus der COROS-App oder von TrainingPeaks (auch gepackt als .fit.gz). Die App wertet sie aus, rechnet Fitness und Ermüdung aus deinen echten Einheiten und passt die kommenden Wochen an.</p>
   <div class="figs">
     <div class="fig1"><div class="num">${Math.round(h.ctl)}</div><div class="lbl">Fitness (CTL) heute${h.fromActs ? '' : ' · Startwert'}</div></div>
     <div class="fig1"><div class="num">${Math.round(h.atl)}</div><div class="lbl">Ermüdung (ATL)</div></div>
     <div class="fig1"><div class="num">${tsb > 0 ? '+' : ''}${Math.round(tsb)}</div><div class="lbl">Form (TSB)${tsb < -30 ? ' · stark ermüdet' : tsb > 15 ? ' · frisch' : ''}</div></div>
     <div class="fig1"><div class="num">${ftp} W</div><div class="lbl">FTP für Zonen und TSS</div></div>
   </div>
-  <div class="card upl"><label class="btn pri" for="fitIn">FIT-Dateien hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
-    <span class="small mut">${last ? `Zuletzt: ${dfmt(last.date)} · ${ACTS.length} Aktivitäten` : 'Noch keine Aktivitäten'}${stale != null && stale > 3 ? ' – seit ' + stale + ' Tagen nichts hochgeladen; fehlende Tage zählen als Ruhetage.' : ''}</span>
-    ${SA ? (icuOn() ? `<p class="note">Mit intervals.icu verbunden: Aktivitäten von COROS und MyWhoosh kommen automatisch. <button class="btn sm" data-act="icusync">Jetzt holen</button></p>` : `<p class="note">Bequemer: Unter <a href="#einstellungen">Einstellungen</a> intervals.icu verbinden – dann kommen Aktivitäten automatisch und die Workouts landen auf COROS und in MyWhoosh.</p>`) : ''}
-    <p class="note">COROS-App: Aktivität öffnen → ⋯ → Daten exportieren → FIT → „In Dateien sichern“, dann hier auswählen. Mehrere Dateien auf einmal gehen.</p></div>
-  ${ftpCard()}
-  ${cpCard()}
+  <div class="card upl"><label class="btn pri" for="fitIn">Abgeschlossenes Workout hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
+    <div class="small mut">FIT-Datei (.fit, auch gepackt .fit.gz), mehrere auf einmal möglich.<br>Synchronisation: ${sync}</div></div>
+  <div class="card ftpc"><h3 style="font-size:20px;margin:0 0 6px">Leistungswerte</h3>${ftpCard()}${cpCard()}${vo2Card()}</div>
   <h2 style="font-size:28px;margin:22px 0 4px">Fitness, Ermüdung, Form</h2>
   <p class="mut small">Durchgezogen: aus deinen Aktivitäten. Gestrichelt: Prognose aus dem Plan.</p>
   <div class="pfig"><svg id="fsvg" role="img" aria-label="Verlauf von Fitness, Ermüdung und Form"></svg></div>
   <div class="legend"><span class="tag" style="--c:var(--ink)">Fitness (CTL)</span><span class="tag" style="--c:var(--kraft)">Ermüdung (ATL)</span><span class="tag" style="--c:var(--acc)">Form (TSB)</span></div>
-  ${forms ? `<ul class="refs">${forms}</ul><p class="note">Taper vor dem A-Ziel: Umfang −40 bis −60 % bei gleicher Intensität (Bosquet et al. 2007). Innerhalb dieser Spanne wählt die App den Wert, bei dem die Form am Start möglichst bei +5 bis +25 liegt (Praxiswert, keine harte Studienlage)${PLAN.taper ? '; gewählt: Taperwoche mit ' + Math.round(PLAN.taper.factor * 100) + ' % des Umfangs' : ''}.${PLAN.adjHours != null ? ' Dein Wochenumfang der letzten 3 Wochen (' + H(PLAN.adjHours * 60) + ' h) fließt in die Planung ein.' : ''}</p>` : ''}
+  ${forms ? `<ul class="refs">${forms}</ul>` : ''}
   <h2 style="font-size:28px;margin:22px 0 8px">Aktivitäten</h2>
   ${list.length ? `<table class="stack"><thead><tr><th>Datum</th><th>Art</th><th class="r">Dauer</th><th class="r">TSS</th><th class="r">NP / IF</th><th>Plan</th></tr></thead><tbody>
   ${list.map(a => `<tr class="arow" data-aid="${esc(a.id)}"><td>${dfmt(a.date)}</td><td>${SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r">${H(a.dur / 60)}</td><td class="r">${a.tss}</td><td class="r">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td>${a.plan ? '✓ ' + esc(a.plan.title) : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
@@ -3113,9 +3202,9 @@ function openAct(id) {
   const ftp = +S.profile.ftp;
   const mm = a.mmp ? Object.entries(a.mmp).map(([k, v]) => { const h = a.mmpHR && a.mmpHR[k]; return `<div><b>${+k < 60 ? k + ' s' : +k / 60 + ' min'}</b><span>${v} W</span><span class="mut">${Math.round(v / ftp * 100)} % FTP${h ? ` · Puls Ø ${h.avg}, am Ende ${h.end}` : ''}</span></div>`; }).join('') : '';
   const prof = a.profile ? (() => { const mx = Math.max(...a.profile, ftp * 1.3); return `<svg class="bigprof" viewBox="0 0 ${a.profile.length} 100" preserveAspectRatio="none" aria-hidden="true">${a.profile.map((v, i) => `<rect x="${i}" y="${(100 - v / mx * 100).toFixed(1)}" width="1" height="${(v / mx * 100).toFixed(1)}" fill="${v < .75 * ftp ? 'var(--base)' : v <= ftp ? '#d9b23a' : 'var(--peak)'}"/>`).join('')}<line x1="0" x2="${a.profile.length}" y1="${100 - ftp / mx * 100}" y2="${100 - ftp / mx * 100}" stroke="var(--ink)" stroke-dasharray="2 2" stroke-width=".5" vector-effect="non-scaling-stroke"/></svg>`; })() : '';
-  const dec = a.decoupling != null ? `<p><strong>Entkopplung Leistung/Puls:</strong> ${a.decoupling} % (zweite Hälfte gegen erste). ${a.decoupling < 5 ? 'Unter 5 %: aerob stabil.' : 'Über 5 %: der Puls lief der Leistung davon – Ermüdung, Hitze, Flüssigkeit oder noch fehlende Grundlage.'} <span class="mut small">(5 % ist ein Praxiswert, keine harte Grenze.)</span></p>` : '';
+  const dec = a.decoupling != null ? `<p><strong>Entkopplung Leistung/Puls:</strong> ${a.decoupling} % ${a.decWin ? `(Hauptteil ${H(a.decWin.main)} h, ohne ${a.decWin.wu} min Einrollen${a.decWin.cd ? ' und ' + a.decWin.cd + ' min Ausrollen' : ''}${a.decWin.src === 'std' ? ' – Standardwerte, keine geplante Einheit gefunden' : ''}; zweite Hälfte gegen erste)` : '(ältere Berechnung über die ganze Fahrt, Einrollen eingerechnet – zum Neuberechnen die Datei erneut hochladen)'}. ${a.decoupling < 5 ? 'Unter 5 %: aerob stabil.' : 'Über 5 %: der Puls lief der Leistung davon – Ermüdung, Hitze, Flüssigkeit oder noch fehlende Grundlage.'} <span class="mut small">(5 % ist ein Praxiswert, keine harte Grenze.)</span></p>` : '';
   const tid = a.tid ? `<p><strong>Intensitätsverteilung:</strong> ${a.tid[0]} % unter 75 % FTP · ${a.tid[1]} % 75–100 % · ${a.tid[2]} % über FTP</p>` : '';
-  const plan = a.plan ? `<p><strong>Geplant war:</strong> ${esc(a.plan.title)} · ${H(a.plan.min)} h · ${a.plan.tss} TSS${a.plan.IF ? ' · IF ' + a.plan.IF.toFixed(2) : ''}. <strong>Gefahren:</strong> ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}. ${verdict(a)}</p>` : '<p class="mut">Keine passende geplante Einheit an diesem Tag.</p>';
+  const plan = a.plan ? `<p><strong>Geplant:</strong> ${esc(a.plan.title)} · ${H(a.plan.min)} h · ${a.plan.tss} TSS${a.plan.IF ? ' · IF ' + a.plan.IF.toFixed(2) : ''}. <strong>Absolviert:</strong> ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}. ${verdict(a)}</p>` : '<p class="mut">Keine passende geplante Einheit an diesem Tag.</p>';
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">${SPN[a.sport] || 'Aktivität'}</span><button class="btn sm" data-act="close">Schließen</button></div>
     <h2 id="dlgT">${dfmt(a.date)} · ${H(a.dur / 60)} h</h2>
     <div class="mut">${a.dist ? (a.dist / 1000).toFixed(1).replace('.', ',') + ' km · ' : ''}${a.tss} TSS (${esc(a.tssSrc || '')})${a.np ? ' · Ø ' + a.avgP + ' W · NP ' + a.np + ' W · IF ' + a.IF.toFixed(2) : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.pace ? ' · ' + E.fmtPace(a.pace) + ' /km' : ''}</div>
@@ -3596,7 +3685,7 @@ function applyRemote(d) {
   const del = new Set(DELETED.concat(Array.isArray(d.deleted) ? d.deleted : []));
   if (del.size !== DELETED.length) { DELETED = [...del]; saveDel(); ch = true; }
   if (d.state && typeof d.state === 'object' && (d.state.updated || '') > (S.updated || '')) {
-    const raw = plain(d.state); S = merge(E.defaultState(), raw); upgrade(raw);
+    const raw = plain(d.state); dropPend(); S = merge(E.defaultState(), raw); upgrade(raw);
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } ch = true;
   }
   const loc = new Map(ACTS.map(a => [a.id, a]));
@@ -3681,6 +3770,8 @@ document.addEventListener('click', e => {
   if (!a && b.dataset.sid) { openSession(b.dataset.sid); return; }
   if (a === 'prev') { wi--; route(); } else if (a === 'next') { wi++; route(); } else if (a === 'now') { wi = curWeekIndex(); route(); }
   else if (a === 'close') closeDlg();
+  else if (a === 'pendok') { PEND = null; closeDlg(); save(); route(true); toast('Plan angepasst'); }
+  else if (a === 'pendno') closeDlg();
   else if (a === 'donemark' || a === 'doneedit') { const s = findSession(b.dataset.sid); if (s) doneDialog(s); }
   else if (a === 'donesave') { const s = findSession(b.dataset.sid); if (s) doneSave(s, b); }
   else if (a === 'doneundo') { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Wieder offen'); }
@@ -3693,17 +3784,19 @@ document.addEventListener('click', e => {
   else if (a === 'addgoal') {
     const n = $('#gN').value.trim(), s = $('#gS').value, en = $('#gE').value || s;
     if (!n || !s) { toast('Bitte Name und Startdatum angeben.'); return; }
-    S.goals.push({ id: 'g' + Date.now().toString(36), name: n, start: s, end: en < s ? s : en, sport: $('#gT').value, km: $('#gK').value, prio: $('#gP').value }); save(); route(true);
+    const snap = JSON.stringify(S), pr = $('#gP').value; goalForm = false;
+    S.goals.push({ id: 'g' + Date.now().toString(36), name: n, start: s, end: en < s ? s : en, sport: $('#gT').value, km: $('#gK').value, prio: pr }); route(true); settingChanged(`Saisonziele: „${n}“ (${pr}, ${dfmt(s)}) hinzugefügt`, snap);
   }
   else if (a === 'sugg') {
     const has = n => S.goals.some(g => g.name === n);
     const list = [['Race Across Germany Nord/Süd', '2027-07-23', '2027-07-25', 'rad', 1100, 'A'], ['Alb-Packa', '2027-05-07', '2027-05-08', 'gravel', '', 'B']].filter(x => !has(x[0]));
-    const x = list[+b.dataset.i]; if (x) { S.goals.push({ id: 'g' + Date.now().toString(36), name: x[0], start: x[1], end: x[2], sport: x[3], km: x[4], prio: x[5] }); save(); route(true); }
+    const x = list[+b.dataset.i]; if (x) { const snap = JSON.stringify(S); S.goals.push({ id: 'g' + Date.now().toString(36), name: x[0], start: x[1], end: x[2], sport: x[3], km: x[4], prio: x[5] }); route(true); settingChanged(`Saisonziele: „${x[0]}“ hinzugefügt`, snap); }
   }
-  else if (a === 'delgoal') { S.goals = S.goals.filter(g => g.id !== b.dataset.id); save(); route(true); }
-  else if (a === 'addslot') { baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', run: true, strength: true }); save(); route(true); }
-  else if (a === 'delslot') { baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); save(); route(true); }
-  else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '' }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
+  else if (a === 'goalform') { goalForm = b.dataset.v === '1'; route(true); if (goalForm) setTimeout(() => { const n = $('#gN'); if (n) n.focus(); }, 0); }
+  else if (a === 'delgoal') { const snap = JSON.stringify(S), g = S.goals.find(x => x.id === b.dataset.id); S.goals = S.goals.filter(x => x.id !== b.dataset.id); route(true); settingChanged(`Saisonziele: „${g ? g.name : ''}“ entfernt`, snap); }
+  else if (a === 'addslot') { const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster hinzugefügt (abends, 60 min, Rolle)`; baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', run: true, strength: true }); route(true); settingChanged(r, snap); }
+  else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
+  else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '', aid: b.dataset.aid || null }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
   else if (a === 'icusave') icuConnect();
   else if (a === 'icuseed') icuSeed();
@@ -3719,13 +3812,14 @@ document.addEventListener('click', e => {
     const d = baseArr(b.dataset.b)[+b.dataset.i], t = b.dataset.t;
     const rest = t === 'rest', commute = t === 'pendel';
     if (d.rest === rest && !!d.commute === commute) return;   // schon so – nichts tun (doppelte Tipps schaden nicht)
+    const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: jetzt ${rest ? 'Ruhetag' : commute ? 'Pendeltag' : 'Trainingstag'}`;
     d.rest = rest; d.commute = commute; if (commute && !d.cm) d.cm = cmDefault();
-    save(); setTimeout(() => route(true), 0); toast(E.DOWL[+b.dataset.i] + ': ' + (rest ? 'Ruhetag' : commute ? 'Pendeltag' : 'Trainingstag'));
+    setTimeout(() => { route(true); settingChanged(r, snap); }, 0);
   }
   else if (a === 'moreok') { const d = b.dataset.date, v = +b.dataset.v; const cur = Object.assign({}, (S.exceptions || {})[d] || {}); setEx(d, b.dataset.k === 'max' ? { max: v, where: 'draussen' } : Object.assign(cur, { heimMax: v })); route(true); toast('Übernommen, Woche neu geplant'); }
   else if (a === 'avtab') { e.preventDefault(); availTab = b.dataset.t; route(true); }
-  else if (a === 'wkown') { S.weekAvail = S.weekAvail || {}; const prev = S.weekAvail[E.addD(b.dataset.ws, -7)]; S.weekAvail[b.dataset.ws] = JSON.parse(JSON.stringify(prev || S.days)); const lim = E.addD(today, -21); for (const k of Object.keys(S.weekAvail)) if (k < lim) delete S.weekAvail[k]; save(); route(true); toast(prev ? 'Vorbelegt mit den Angaben der Vorwoche' : 'Vorbelegt mit der Standardwoche'); }
-  else if (a === 'wkstd') { if (b.dataset.armed) { delete S.weekAvail[b.dataset.ws]; save(); route(true); toast('Wieder Standardwoche'); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich löschen?'; } }
+  else if (a === 'wkown') { S.weekAvail = S.weekAvail || {}; const snap = JSON.stringify(S); const prev = S.weekAvail[E.addD(b.dataset.ws, -7)]; S.weekAvail[b.dataset.ws] = JSON.parse(JSON.stringify(prev || S.days)); const lim = E.addD(today, -21); for (const k of Object.keys(S.weekAvail)) if (k < lim) delete S.weekAvail[k]; route(true); settingChanged(`Verfügbarkeit KW ${kw(b.dataset.ws)}: eigene Angaben angelegt (${prev ? 'wie Vorwoche' : 'wie Standardwoche'})`, snap); }
+  else if (a === 'wkstd') { if (b.dataset.armed) { const snap = JSON.stringify(S); delete S.weekAvail[b.dataset.ws]; route(true); settingChanged(`Verfügbarkeit KW ${kw(b.dataset.ws)}: Angaben gelöscht, wieder Standardwoche`, snap); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich löschen?'; } }
   else if (a === 'gotoavail') { e.preventDefault(); availTab = b.dataset.t; location.hash = 'verfuegbarkeit'; }
   else if (a === 'dayadj') openDayAdj(b.dataset.date);
   else if (a === 'tadd') {
@@ -3774,18 +3868,20 @@ function applyInput(el) {
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (typeof old === 'number' || el.type === 'number') v = v === '' ? 0 : +v;
   if (old === v) return false;
+  const snap = JSON.stringify(S), reason = fieldReason(el, old, v);
   const cmM = k.match(/^(.+)\.(\d+)\.commute$/); if (cmM && v) { const dd = baseArr(cmM[1])[+cmM[2]]; if (dd && !dd.cm) dd.cm = cmDefault(); }
+  if (k === 'profile.vo2start') S.profile.vo2startDate = v ? today : '';
   if (k === 'profile.ctl' || k === 'profile.atl') {
     const h = PLAN && PLAN.hist;
     S.profile.fitDate = h && h.fromActs ? '' : today;   // mit Aktivitäten: Startwert gilt am Beginn der lückenlosen Daten
   }
-  setPath(k, v); save();
+  setPath(k, v); settingChanged(reason, snap);
   if (k === 'profile.ctl' || k === 'profile.atl') { const pf = $('#proffit'); if (pf && PLAN && PLAN.hist) pf.innerHTML = profFitFigs(PLAN.hist); }
   const an = $('#avneed'); if (an && an.dataset.ws) an.outerHTML = needHtml(an.dataset.ws, an.dataset.n);
   return true;
 }
 let inT = null;
-document.addEventListener('input', e => { if (!e.target.dataset || !e.target.dataset.k || e.target.type === 'checkbox') return; clearTimeout(inT); const el = e.target; inT = setTimeout(() => { if (applyInput(el)) flash(el); }, 400); });
+document.addEventListener('input', e => { if (!e.target.dataset || !e.target.dataset.k || e.target.type === 'checkbox' || S.setupDone) return; clearTimeout(inT); const el = e.target; inT = setTimeout(() => { if (applyInput(el)) flash(el); }, 400); });
 document.addEventListener('change', e => {
   if (e.target.id === 'fitIn') { importFit(e.target.files); return; }
   if (e.target.id === 'backupIn') { const f = e.target.files && e.target.files[0]; e.target.value = ''; readBackup(f); return; }
