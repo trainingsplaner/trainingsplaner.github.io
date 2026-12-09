@@ -1165,17 +1165,17 @@ function eventTSS(g, st) {
 /* ---------- Prognose Fitness/Ermüdung ---------- */
 function project(st, weeksPlanned, today, acts) {
   let ctl = +st.profile.ctl || 0, atl = +st.profile.atl || 0;
-  const byDate = {};
-  weeksPlanned.forEach(wp => wp.days.forEach(d => { byDate[d.date] = (d.sessions || []).reduce((s, x) => s + (x.tss || 0), 0); }));
+  const byDate = {}, byFit = {}, sum = (l, noK) => l.reduce((s, x) => s + (noK && x.sport === 'kraft' ? 0 : +x.tss || 0), 0);
+  weeksPlanned.forEach(wp => wp.days.forEach(d => { byDate[d.date] = sum(d.sessions || []); byFit[d.date] = sum(d.sessions || [], true); }));
   const todayActs = (acts || []).filter(a => a.date === today);
-  if (todayActs.length) byDate[today] = todayActs.reduce((s, a) => s + (+a.tss || 0), 0);
+  if (todayActs.length) { byDate[today] = sum(todayActs); byFit[today] = sum(todayActs, true); }
   const out = [];
   const first = weeksPlanned[0].week.start;
   const last = addD(weeksPlanned[weeksPlanned.length - 1].week.start, 6);
   for (let d = today; d <= last; d = addD(d, 1)) {
     const t = byDate[d] || 0;
     const tsb = ctl - atl;
-    ctl = ctl + (t - ctl) / 42; atl = atl + (t - atl) / 7;
+    ctl = ctl + ((byFit[d] || 0) - ctl) / 42; atl = atl + (t - atl) / 7;
     out.push({ date: d, tss: t, ctl, atl, tsb });
   }
   return { series: out, first };
@@ -1184,6 +1184,7 @@ function project(st, weeksPlanned, today, acts) {
 /* ---------- Ist-Daten: Fitness, Umfang, FTP ---------- */
 /* Läufe mit Laufleistungsmesser wurden früher mit der Rad-FTP bewertet – auf Herzfrequenz umrechnen */
 function normAct(a, st) {
+  if (a && a.sport === 'sonst' && /krafttraining|strength|weight ?training/i.test(a.file || '')) a = Object.assign({}, a, { sport: 'kraft' });
   if (!a || a.sport === 'rad' || a.tssSrc !== 'Leistung') return a;
   const lthr = +st.profile.lthr || 165, n = Object.assign({}, a);
   delete n.IF; delete n.np; delete n.tid; delete n.mmp; delete n.decoupling;
@@ -1201,12 +1202,13 @@ function history(st, acts, today) {
   for (let i = dates.length - 1; i > 0; i--) { if (diffDays(dates[i - 1], dates[i]) > 7) break; anchor = dates[i - 1]; }
   const dataAnchor = anchor;   // Beginn der lückenlosen Daten (für Abdeckung und Anpassungen)
   if (p.fitDate && p.fitDate > anchor && p.fitDate <= today) anchor = p.fitDate;   // korrigierter Startwert gilt ab diesem Tag (Wert zu Tagesbeginn)
-  const by = {};
-  valid.forEach(a => { by[a.date] = (by[a.date] || 0) + (+a.tss || 0); });
+  /* Krafttraining wie in intervals.icu: zählt zu 100 % zur Ermüdung, aber nicht zur Fitness */
+  const by = {}, byFit = {};
+  valid.forEach(a => { by[a.date] = (by[a.date] || 0) + (+a.tss || 0); if (a.sport !== 'kraft') byFit[a.date] = (byFit[a.date] || 0) + (+a.tss || 0); });
   let ctl = +p.ctl || 0, atl = +p.atl || 0; const series = [];
   for (let d = anchor; d < today; d = addD(d, 1)) {
     const t = by[d] || 0;
-    ctl += (t - ctl) / 42; atl += (t - atl) / 7;
+    ctl += ((byFit[d] || 0) - ctl) / 42; atl += (t - atl) / 7;
     series.push({ date: d, tss: t, ctl, atl, tsb: ctl - atl });
   }
   return { ctl, atl, series, fromActs: true, anchor: dataAnchor, seedDate: anchor > dataAnchor ? anchor : null, coverDays: diffDays(dataAnchor, today) };
@@ -1664,7 +1666,7 @@ function analyze(buf, prof) {
   if (!recs.length && !s[2]) throw new Error('Keine Aufzeichnung gefunden');
   const start = (s[2] != null ? s[2] : recs[0].t) + FIT_EPOCH;
   const sportCode = s[5];
-  const sport = sportCode === 2 ? 'rad' : sportCode === 1 ? 'lauf' : sportCode === 4 || sportCode === 20 ? 'kraft' : 'sonst';
+  const sport = sportCode === 2 ? 'rad' : sportCode === 1 ? 'lauf' : s[6] === 20 || sportCode === 4 ? 'kraft' : 'sonst';   // sub_sport 20 = strength_training (COROS: sport 10 training)
   // Sekundenreihe: Pausen (Lücken > 5 s) werden nicht aufgefüllt
   const P = [], HR = [];
   for (let i = 0; i < recs.length; i++) {
@@ -1986,7 +1988,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 f';
+const APP_VERSION = '9.12.2026 g';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2477,10 +2479,11 @@ function fProfile() {
   const p = S.profile, h = PLAN && PLAN.hist, calc = !!(S.setupDone && h && h.fromActs);
   const fit = calc ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness, Ermüdung, Form</h3>
   <div class="figs" id="proffit">${profFitFigs(h)}</div>
-  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>.</p>
-  <details class="alts"><summary>Startwert korrigieren</summary>
-    <p class="note">Nur nötig, wenn ältere Trainings fehlen und die Werte deshalb zu niedrig sind – z. B. die heutigen Werte aus intervals.icu oder TrainingPeaks übernehmen. Sie gelten ab heute, danach rechnet die App mit deinen Aktivitäten weiter.</p>
-    <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', Math.round(h.ctl))}${num('profile.atl', 'Ermüdung heute (ATL)', Math.round(h.atl))}</div></details>`
+  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Krafttraining zählt wie in intervals.icu nur zur Ermüdung. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>.</p>
+  <details class="alts"${h.seedDate ? ' open' : ''}><summary>Startwert</summary>
+    <p class="note">Die App beginnt am ${dfmt(h.anchor)} mit diesen Werten und rechnet ab da nur mit deinen Aktivitäten weiter. Für Werte wie in intervals.icu: dort Fitness und Ermüdung vom ${dfmt(E.addD(h.anchor, -1))} ablesen und hier eintragen${SA && icuOn() ? ' – oder einmalig übernehmen lassen' : ''}.${h.seedDate ? ` Zurzeit gilt noch ein Startwert vom ${dfmt(h.seedDate)}; mit einer Eingabe hier beginnt die Rechnung wieder am ${dfmt(h.anchor)}.` : ''}</p>
+    <div class="grid">${num('profile.ctl', 'Fitness (CTL) am ' + dfmt(h.anchor), p.ctl)}${num('profile.atl', 'Ermüdung (ATL) am ' + dfmt(h.anchor), p.atl)}</div>
+    ${SA && icuOn() ? '<div class="row"><button class="btn" data-act="icuseed">Startwerte aus intervals.icu übernehmen</button></div>' : ''}</details>`
     : `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung (Startwerte)</h3>
   <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
   <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div>`;
@@ -2710,6 +2713,7 @@ async function icuPull(days) {
       const buf = await window.FIT.unpack(raw);
       const a = window.FIT.analyze(buf, { ftp: S.profile.ftp, lthr: S.profile.lthr, ftpLog: S.profile.ftpLog });
       a.file = ('intervals.icu: ' + (x.name || x.type || x.id)).slice(0, 80); a.icu = x.id;
+      if (x.type === 'WeightTraining') a.sport = 'kraft';
       const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
       await storeAct(a); seen.add(x.id); ok++;
@@ -2739,6 +2743,19 @@ async function icuSync(opt) {
     ICU.err = (e && e.message) || 'Fehler'; icuSave(); icuStatus('intervals.icu: ' + ICU.err);
     if (opt.loud) toast('intervals.icu: ' + ICU.err);
   } finally { icuBusy = false; }
+}
+/* Einmalig auf Knopfdruck: Fitness und Ermüdung aus intervals.icu vom Tag vor Beginn der lückenlosen Daten als Startwert (kein laufender Abgleich) */
+async function icuSeed() {
+  const h = PLAN && PLAN.hist;
+  if (!icuOn() || !h || !h.fromActs) return;
+  const d = E.addD(h.anchor, -1);
+  try {
+    const w = await (await icuFetch(`${icuAth()}/wellness/${d}`)).json();
+    if (!w || w.ctl == null || w.atl == null) throw new Error('keine Werte für den ' + dfmt(d));
+    S.profile.ctl = Math.round(w.ctl * 10) / 10; S.profile.atl = Math.round(w.atl * 10) / 10; S.profile.fitDate = '';
+    save(); route(true);
+    toast(`Startwerte vom ${dfmt(d)} übernommen: Fitness ${Math.round(w.ctl)}, Ermüdung ${Math.round(w.atl)}`);
+  } catch (e) { toast('intervals.icu: ' + ((e && e.message) || 'Fehler')); }
 }
 function icuStatus(t) { ICU.status = t; const el = $('#icuStat'); if (el) el.textContent = t; }
 /* Nach Planänderungen gesammelt abgleichen; beim Zurückkehren in die App höchstens alle 10 Minuten */
@@ -3588,6 +3605,7 @@ document.addEventListener('click', e => {
   else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '' }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
   else if (a === 'icusave') icuConnect();
+  else if (a === 'icuseed') icuSeed();
   else if (a === 'icusync') icuSync({ loud: true, force: true });
   else if (a === 'icupull42') icuSync({ loud: true, days: 42 });
   else if (a === 'icuoff') { ICU = {}; icuSave(); route(true); toast('intervals.icu getrennt – Zugangsdaten auf diesem Gerät gelöscht'); }
@@ -3658,8 +3676,7 @@ function applyInput(el) {
   const cmM = k.match(/^(.+)\.(\d+)\.commute$/); if (cmM && v) { const dd = baseArr(cmM[1])[+cmM[2]]; if (dd && !dd.cm) dd.cm = cmDefault(); }
   if (k === 'profile.ctl' || k === 'profile.atl') {
     const h = PLAN && PLAN.hist;
-    if (S.profile.fitDate !== today && h && h.fromActs) { S.profile.ctl = Math.round(h.ctl); S.profile.atl = Math.round(h.atl); }
-    S.profile.fitDate = today;
+    S.profile.fitDate = h && h.fromActs ? '' : today;   // mit Aktivitäten: Startwert gilt am Beginn der lückenlosen Daten
   }
   setPath(k, v); save();
   if (k === 'profile.ctl' || k === 'profile.atl') { const pf = $('#proffit'); if (pf && PLAN && PLAN.hist) pf.innerHTML = profFitFigs(PLAN.hist); }
