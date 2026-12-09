@@ -1986,7 +1986,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 d';
+const APP_VERSION = '9.12.2026 e';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2021,7 +2021,7 @@ function save() {
   S.updated = new Date().toISOString();
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
   replan();
-  if (SA) { if (STORE) STORE.changed(); return; }
+  if (SA) { if (STORE) STORE.changed(); icuSoon(); return; }
   clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700);
   gdSoon();
 }
@@ -2562,7 +2562,193 @@ function viewSetup() {
 function viewPerf() {
   const e = PLAN && PLAN.eftp;
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Änderungen werden sofort gespeichert und der Plan neu berechnet.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Eine bestätigte Maximalleistung deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
-  ${fProfile()}${testsSection()}${SA ? storageSection() : ''}${backupSection()}</div>`;
+  ${fProfile()}${testsSection()}${SA ? storageSection() + icuSection() : ''}${backupSection()}</div>`;
+}
+/* ---------- intervals.icu (nur eigenständige Version) ----------
+   Geplante Einheiten der nächsten 14 Tage gehen als Workouts in den intervals.icu-Kalender (von dort weiter zu COROS und MyWhoosh),
+   erledigte Aktivitäten kommen als FIT-Datei zurück und laufen durch denselben Import wie hochgeladene Dateien.
+   Zugangsdaten bleiben nur auf diesem Gerät (localStorage), nicht in der Datei am Speicherort. */
+const ICU_LS = 'tp-icu', ICU_DAYS = 14;
+let ICU = (() => { try { return JSON.parse(localStorage.getItem(ICU_LS) || '{}') || {}; } catch (e) { return {}; } })();
+let icuBusy = false, icuTimer = null;
+function icuSave() { try { localStorage.setItem(ICU_LS, JSON.stringify(ICU)); } catch (e) { } }
+const icuOn = () => !!(SA && ICU.key && ICU.athlete);
+async function icuFetch(path, opt) {
+  opt = opt || {};
+  const h = { Authorization: 'Basic ' + btoa('API_KEY:' + ICU.key) };
+  if (opt.body) h['Content-Type'] = 'application/json';
+  let r;
+  try { r = await fetch('https://intervals.icu/api/v1' + path, Object.assign({}, opt, { headers: h })); }
+  catch (e) { throw new Error('intervals.icu nicht erreichbar – Internetverbindung prüfen'); }
+  if (r.status === 401 || r.status === 403) throw new Error('Zugang abgelehnt – Athleten-ID und API-Schlüssel prüfen');
+  if (!r.ok) throw new Error('intervals.icu meldet Fehler ' + r.status);
+  return r;
+}
+const icuAth = () => '/athlete/' + encodeURIComponent(ICU.athlete);
+function icuDur(min) { const s = Math.max(1, Math.round(min * 60)), m = Math.floor(s / 60), r = s % 60; return (m ? m + 'm' : '') + (r ? r + 's' : ''); }
+/* Hinweistext eines Schritts: Zahlen würde intervals.icu als Dauer oder Ziel lesen – deshalb raus */
+function icuCue(t) {
+  return String(t || '').replace(/\([^)]*\)/g, ' ')
+    .replace(/\d+(?:[.,:]\d+)?(?:\s*[–-]\s*\d+(?:[.,:]\d+)?)?\s*(?:%\s*(?:FTP|HFmax)?|min\b|s\b|W\b|kJ\b|U\/min|km\b|m\b)?/g, ' ')
+    .replace(/[×%^<>!#*]/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/([,–-])\s*(?=[,–-])/g, '')
+    .replace(/^[\s,.;:–-]+|[\s,;:–-]+$/g, '').replace(/\s{2,}/g, ' ').slice(0, 60);
+}
+const icuLine = (cue, dur, tgt) => `- ${cue ? cue + ' ' : ''}${dur} ${tgt}`;
+/* Gleiche aufeinanderfolgende Schrittfolgen (z. B. 13 × 30/15) als Wiederholungsblock „13x“ schreiben */
+function icuRepeat(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length;) {
+    let best = null;
+    for (let L = 2; L <= 4; L++) {
+      let k = 1; while (i + (k + 1) * L <= lines.length && lines.slice(i + k * L, i + (k + 1) * L).join('\n') === lines.slice(i, i + L).join('\n')) k++;
+      if (k >= 2 && (!best || k * L > best.k * best.L)) best = { L, k };
+    }
+    if (best) { out.push('', best.k + 'x', ...lines.slice(i, i + best.L), ''); i += best.k * best.L; }
+    else { out.push(lines[i]); i++; }
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+/* Rad: auf der Rolle (und „drinnen oder draußen“) feste Werte – sonst pendelt die Leistung in MyWhoosh; draußen die Bereiche der App */
+function icuBike(s) {
+  const fixed = s.where !== 'draussen', pct = v => Math.round(v * 100);
+  const lines = (s.steps || []).filter(x => x[0] > 0).map((x, i) => {
+    const lo = Math.min(x[1], x[2]), hi = Math.max(x[1], x[2]), cue = icuCue(x[3]);
+    if (/frei fahren|ERG aus/i.test(x[3])) return icuLine(cue, icuDur(x[0]), 'freeride');
+    let tgt;
+    if (i === 0 && fixed && /^ein(fahren|rollen)|warm/i.test(x[3]) && hi - lo >= 0.05 && x[0] >= 6) tgt = `ramp ${pct(lo)}-${pct(hi)}%`;
+    else if (fixed || hi - lo < 0.005) tgt = pct((lo + hi) / 2) + '%';
+    else tgt = `${pct(lo)}-${pct(hi)}%`;
+    return icuLine(cue, icuDur(x[0]), tgt);
+  });
+  return icuRepeat(lines);
+}
+/* Laufen: Tempo in Prozent der Schwelle (intervals.icu kennt dieselbe Laufschwelle wie die App) */
+function icuRun(s) {
+  const tp = E.paceSec(S.profile.runThreshold) || 270;
+  const pc = sec => Math.round(tp / sec * 100);
+  const out = [];
+  (s.steps || []).filter(x => x[0] > 0).forEach(x => {
+    const cue = icuCue(x[2]), t = String(x[1] || '');
+    if (/Steigerung/i.test(x[2]) && /(\d+)\s*×\s*(\d+)\s*s/.test(t)) {
+      const m = t.match(/(\d+)\s*×\s*(\d+)\s*s/), n = +m[1], on = +m[2], off = Math.max(10, Math.round((x[0] * 60 - n * on) / n));
+      out.push('', `${n}x`, `- Steigerung ${on}s 105-115% Pace`, `- Traben ${icuDur(off / 60)} 60-75% Pace`, '');
+      return;
+    }
+    const p = t.match(/(\d+:\d\d)\s*[–-]\s*(\d+:\d\d)/), one = t.match(/(\d+:\d\d)/);
+    let tgt;
+    if (p) { const a = pc(E.paceSec(p[1])), b = pc(E.paceSec(p[2])); tgt = `${Math.min(a, b)}-${Math.max(a, b)}% Pace`; }
+    else if (one) tgt = pc(E.paceSec(one[1])) + '% Pace';
+    else tgt = '60-75% Pace';
+    out.push(icuLine(cue, icuDur(x[0]), tgt));
+  });
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function icuKraft(s) { return [s.note || '', ...(s.list || []).map(e => '• ' + e[0] + (e[1] ? ' – ' + e[1] : ''))].filter(Boolean).join('\n'); }
+/* Geplante Einheiten ab heute als intervals.icu-Events; Schlüssel: Tag + Sportart + Reihenfolge am Tag */
+function icuEvents() {
+  const end = E.addD(today, ICU_DAYS - 1), out = [];
+  out.keys = [];
+  if (!PLAN) return out;
+  for (const wp of PLAN.weeks) for (const d of wp.days) {
+    if (d.date < today || d.date > end) continue;
+    const n = {};
+    for (const s of d.sessions) {
+      if (!['rad', 'lauf', 'kraft'].includes(s.sport)) continue;
+      const k = n[s.sport] = (n[s.sport] || 0) + 1, xid = `tp:${d.date}:${s.sport}:${k}`;
+      out.keys.push(xid);
+      if (s.matched) continue;   // schon erledigt: Event in intervals.icu bleibt, wird aber nicht mehr geändert
+      const ev = { category: 'WORKOUT', start_date_local: d.date + 'T00:00:00', name: s.title, moving_time: Math.round((+s.min || 0) * 60), external_id: xid };
+      if (s.sport === 'rad') { ev.type = 'Ride'; ev.description = s.steps && s.steps.length ? icuBike(s) : (s.why || ''); }
+      else if (s.sport === 'lauf') { ev.type = 'Run'; ev.description = s.steps && s.steps.length ? icuRun(s) : (s.why || ''); }
+      else { ev.type = 'WeightTraining'; ev.description = icuKraft(s); }
+      out.push(ev);
+    }
+  }
+  return out;
+}
+/* Kalender abgleichen: anlegen/aktualisieren, eigene Events ohne Gegenstück im Plan löschen (erledigte bleiben stehen) */
+async function icuPush(force) {
+  const evs = icuEvents(), sig = JSON.stringify([evs, evs.keys]);
+  if (!force && ICU.sig === sig && ICU.pushDay === today) return { n: 0, del: 0, same: true };
+  const res = evs.length ? await (await icuFetch(icuAth() + '/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(evs) })).json().catch(() => []) : [];
+  const keep = new Set(evs.keys);
+  const cur = await (await icuFetch(`${icuAth()}/events?oldest=${today}&newest=${E.addD(today, ICU_DAYS + 7)}&category=WORKOUT`)).json();
+  let del = 0;
+  for (const e of cur || []) {
+    if (!e.external_id || !String(e.external_id).startsWith('tp:') || keep.has(e.external_id) || e.paired_activity_id) continue;
+    try { await icuFetch(`${icuAth()}/events/${e.id}`, { method: 'DELETE' }); del++; } catch (x) { }
+  }
+  const noSteps = (Array.isArray(res) ? res : []).filter(e => (e.type === 'Ride' || e.type === 'Run') && e.workout_doc && !(e.workout_doc.steps || []).length).length;
+  ICU.sig = sig; ICU.pushDay = today; ICU.pushAt = new Date().toISOString(); icuSave();
+  return { n: evs.length, del, noSteps };
+}
+/* Erledigte Aktivitäten holen: FIT-Datei laden und wie einen Datei-Upload auswerten */
+async function icuPull(days) {
+  const from = E.addD(today, -(days || (ICU.pullDay ? Math.min(42, Math.max(3, E.diffDays(ICU.pullDay, today) + 2)) : 42)));
+  const list = await (await icuFetch(`${icuAth()}/activities?oldest=${from}&newest=${today}`)).json();
+  const have = ACTS.map(a => +a.start || 0), seen = new Set(ICU.seen || []);
+  let ok = 0, skip = 0; const bad = [];
+  for (const x of list || []) {
+    if (!x || !x.id || seen.has(x.id)) continue;
+    if (x.source === 'STRAVA' || x._note) { skip++; continue; }
+    const st = Math.round(Date.parse(x.start_date || x.start_date_local) / 1000);
+    if (st && have.some(t => Math.abs(t - st) <= 120)) { seen.add(x.id); continue; }
+    try {
+      const raw = await (await icuFetch(`/activity/${encodeURIComponent(x.id)}/file`)).arrayBuffer();
+      const buf = await window.FIT.unpack(raw);
+      const a = window.FIT.analyze(buf, { ftp: S.profile.ftp, lthr: S.profile.lthr, ftpLog: S.profile.ftpLog });
+      a.file = ('intervals.icu: ' + (x.name || x.type || x.id)).slice(0, 80); a.icu = x.id;
+      const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
+      if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
+      await storeAct(a); seen.add(x.id); ok++;
+    } catch (e) { seen.add(x.id); bad.push((x.name || x.id) + ' – ' + ((e && e.message) || 'nicht lesbar')); }   // nicht bei jedem Abgleich erneut versuchen
+  }
+  ICU.seen = [...seen].slice(-400); ICU.pullDay = today; ICU.pullAt = new Date().toISOString(); icuSave();
+  return { ok, skip, bad };
+}
+/* Ein Durchgang: erst holen (damit Erledigtes nicht erneut als Workout geschickt wird), dann Kalender abgleichen */
+async function icuSync(opt) {
+  opt = opt || {};
+  if (!icuOn() || icuBusy || !PLAN) return;
+  icuBusy = true; icuStatus('Abgleich mit intervals.icu …');
+  try {
+    const p = await icuPull(opt.days);
+    if (p.ok) { replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
+    const q = await icuPush(opt.force);
+    ICU.err = ''; icuSave();
+    const parts = [];
+    if (p.ok) parts.push(`${p.ok} Aktivität${p.ok === 1 ? '' : 'en'} geholt`);
+    if (!q.same) parts.push(`${q.n} Workout${q.n === 1 ? '' : 's'} im Kalender${q.del ? `, ${q.del} veraltete entfernt` : ''}`);
+    if (q.noSteps) parts.push(`${q.noSteps} ohne erkannte Struktur – bitte in intervals.icu ansehen`);
+    if (p.bad.length) parts.push('nicht lesbar: ' + p.bad.join('; '));
+    icuStatus(parts.length ? 'intervals.icu: ' + parts.join(' · ') : 'intervals.icu: alles aktuell');
+    if (opt.loud || p.ok || p.bad.length) toast(parts.length ? 'intervals.icu: ' + parts.join(' · ') : 'intervals.icu: alles aktuell');
+  } catch (e) {
+    ICU.err = (e && e.message) || 'Fehler'; icuSave(); icuStatus('intervals.icu: ' + ICU.err);
+    if (opt.loud) toast('intervals.icu: ' + ICU.err);
+  } finally { icuBusy = false; }
+}
+function icuStatus(t) { ICU.status = t; const el = $('#icuStat'); if (el) el.textContent = t; }
+/* Nach Planänderungen gesammelt abgleichen; beim Zurückkehren in die App höchstens alle 10 Minuten */
+function icuSoon() { if (!icuOn()) return; clearTimeout(icuTimer); icuTimer = setTimeout(() => icuSync(), 20000); }
+function icuWake() { if (icuOn() && document.visibilityState === 'visible' && Date.now() - Date.parse(ICU.pullAt || 0) > 600000) icuSync(); }
+function icuSection() {
+  const on = icuOn();
+  return `<section id="icu"><h2>intervals.icu</h2>
+  <p class="small">Die App schickt die Einheiten der nächsten ${ICU_DAYS} Tage in deinen intervals.icu-Kalender – von dort landen sie auf COROS (Handy, Pace Pro, Dura) und in MyWhoosh. Erledigte Aktivitäten holt sie von dort zurück, wertet sie aus und hakt sie im Plan ab. Rad auf der Rolle mit festen Wattwerten, draußen mit Bereichen.</p>
+  <div class="grid"><label class="f">Athleten-ID<input id="icuAth" value="${esc(ICU.athlete || '')}" placeholder="i123456" autocomplete="off"></label>
+  <label class="f">API-Schlüssel<input id="icuKey" type="password" value="${ICU.key ? '••••••••' : ''}" placeholder="aus intervals.icu" autocomplete="off"></label></div>
+  <p class="note">Beides steht in intervals.icu unter Einstellungen → Entwicklereinstellungen. Der Schlüssel bleibt nur auf diesem Gerät und wird nicht mit Google Drive abgeglichen – auf jedem Gerät einmal eintragen.</p>
+  <div class="row"><button class="btn pri" data-act="icusave">${on ? 'Speichern' : 'Verbinden'}</button>${on ? '<button class="btn" data-act="icusync">Jetzt abgleichen</button><button class="btn" data-act="icupull42">Letzte 6 Wochen holen</button><button class="btn" data-act="icuoff">Trennen</button>' : ''}</div>
+  <p class="small mut" id="icuStat">${esc(ICU.status || (on ? 'Verbunden' : 'Nicht verbunden'))}</p></section>`;
+}
+function icuConnect() {
+  const ath = ($('#icuAth').value || '').trim(), keyIn = ($('#icuKey').value || '').trim();
+  if (!/^i?\d+$/.test(ath)) { toast('Athleten-ID wie „i123456“ eintragen'); return; }
+  const key = keyIn && !/^•+$/.test(keyIn) ? keyIn : ICU.key;
+  if (!key) { toast('API-Schlüssel eintragen'); return; }
+  ICU.athlete = /^i/.test(ath) ? ath : 'i' + ath; ICU.key = key; ICU.sig = ''; ICU.err = ''; icuSave();
+  route(true); icuSync({ loud: true, force: true });
 }
 /* ---------- Datensicherung ---------- */
 let RESTORE = null;
@@ -2752,6 +2938,7 @@ function viewProgress() {
   </div>
   <div class="card upl"><label class="btn pri" for="fitIn">FIT-Dateien hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
     <span class="small mut">${last ? `Zuletzt: ${dfmt(last.date)} · ${ACTS.length} Aktivitäten` : 'Noch keine Aktivitäten'}${stale != null && stale > 3 ? ' – seit ' + stale + ' Tagen nichts hochgeladen; fehlende Tage zählen als Ruhetage.' : ''}</span>
+    ${SA ? (icuOn() ? `<p class="note">Mit intervals.icu verbunden: Aktivitäten von COROS und MyWhoosh kommen automatisch. <button class="btn sm" data-act="icusync">Jetzt holen</button></p>` : `<p class="note">Bequemer: Unter <a href="#profil">Athletisches Profil</a> intervals.icu verbinden – dann kommen Aktivitäten automatisch und die Workouts landen auf COROS und in MyWhoosh.</p>`) : ''}
     <p class="note">COROS-App: Aktivität öffnen → ⋯ → Daten exportieren → FIT → „In Dateien sichern“, dann hier auswählen. Mehrere Dateien auf einmal gehen.</p></div>
   ${ftpCard()}
   ${cpCard()}
@@ -3291,7 +3478,7 @@ function applyRemote(d) {
   const before = ACTS.length;
   ACTS = [...loc.values()].filter(a => !del.has(a.id));
   if (ACTS.length !== before) ch = true;
-  if (ch) { saveActsLocal(); replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
+  if (ch) { saveActsLocal(); replan(); icuSoon(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
   return ch;
 }
 /* Muss die Datei am Speicherort ergänzt werden? (hier neuere Einstellungen, Aktivitäten oder Löschungen, die dort fehlen) */
@@ -3314,6 +3501,7 @@ async function checkVersion() {
 function initSA() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   window.addEventListener('focus', checkVersion);
+  document.addEventListener('visibilitychange', icuWake); setTimeout(icuWake, 5000);
   STORE = window.TPStore({ localDoc, applyRemote, needsWrite, status: (t, tap) => { setSync(t); const el = $('#sync'); if (el) el.classList.toggle('tap', !!tap); } });
   if ('speechSynthesis' in window) {
     const upd = () => { const b = $('#ttsBtn'); if (b) b.textContent = ttsOn ? '■ Stopp' : '🔊 Vorlesen'; };
@@ -3387,6 +3575,10 @@ document.addEventListener('click', e => {
   else if (a === 'delslot') { baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); save(); route(true); }
   else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '' }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
+  else if (a === 'icusave') icuConnect();
+  else if (a === 'icusync') icuSync({ loud: true, force: true });
+  else if (a === 'icupull42') icuSync({ loud: true, days: 42 });
+  else if (a === 'icuoff') { ICU = {}; icuSave(); route(true); toast('intervals.icu getrennt – Zugangsdaten auf diesem Gerät gelöscht'); }
   else if (a === 'storechoose') chooseStore(b.dataset.k);
   else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
   else if (a === 'storechange') { if (STORE) { STORE.reset(); location.hash = '#speicher'; route(); } }
