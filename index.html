@@ -2028,7 +2028,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 h';
+const APP_VERSION = '9.12.2026 i';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2531,7 +2531,7 @@ function fProfile() {
   <div class="grid">${num('profile.ftp', 'FTP (W)', p.ftp)}${num('profile.hrMax', 'HF max', p.hrMax)}${num('profile.lthr', 'Schwellen-HF', p.lthr)}
   <label class="f">Laufschwelle (min/km)<input data-k="profile.runThreshold" value="${esc(p.runThreshold)}" placeholder="4:20"></label>
   ${num('profile.weight', 'Gewicht (kg)', p.weight)}${num('profile.restHr', 'Ruhepuls', p.restHr || 50)}</div>
-  <p class="note">Läufe bewertet die App wie intervals.icu über das Tempo im Verhältnis zur Laufschwelle (Steigungen eingerechnet), Einheiten ohne Wattmessung über die Herzfrequenz (HRSS mit Ruhepuls, Schwellen-HF und HF max). Krafttraining zählt nur zur Ermüdung.</p>
+  <p class="note">Läufe bewertet die App wie intervals.icu über das Tempo im Verhältnis zur Laufschwelle (Steigungen eingerechnet), Einheiten ohne Wattmessung über die Herzfrequenz (HRSS mit Ruhepuls, Schwellen-HF und HF max). Bei Aktivitäten aus intervals.icu nimmt sie den Ruhepuls des Tages von COROS und das Steigungs-Tempo von dort; der Ruhepuls hier gilt für Dateien, die du selbst hochlädst. Krafttraining zählt nur zur Ermüdung.</p>
   ${fit}
   <h3 style="font-size:24px;margin:18px 0 6px">Trainingsstand &amp; Belastbarkeit</h3>
   <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
@@ -2752,8 +2752,10 @@ async function icuPull(days, refetch) {
     try {
       const raw = await (await icuFetch(`/activity/${encodeURIComponent(x.id)}/file`)).arrayBuffer();
       const buf = await window.FIT.unpack(raw);
-      const a = window.FIT.analyze(buf, fitProf());
+      const a = window.FIT.analyze(buf, Object.assign(fitProf(), x.icu_resting_hr > 0 ? { restHr: x.icu_resting_hr } : {}));   // Ruhepuls des Tages, wie intervals.icu
       a.file = ('intervals.icu: ' + (x.name || x.type || x.id)).slice(0, 80); a.icu = x.id;
+      { const tp = E.paceSec(S.profile.runThreshold);   // Läufe: Steigungs-Tempo und Bewegungszeit von intervals.icu – dann ist die Belastung dieselbe
+        if (a.sport === 'lauf' && x.gap > 0 && x.moving_time > 0 && tp) { const IF = x.gap / (1000 / tp); Object.assign(a, { tss: Math.round(x.moving_time / 3600 * IF * IF * 100), tssSrc: 'Tempo (GAP)', gap: Math.round(1000 / x.gap), moving: x.moving_time }); } }
       if (x.type === 'WeightTraining') a.sport = 'kraft';
       if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
         const prev = ACTS.find(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120);
@@ -2805,7 +2807,18 @@ async function icuSeed() {
 function icuStatus(t) { ICU.status = t; const el = $('#icuStat'); if (el) el.textContent = t; }
 /* Nach Planänderungen gesammelt abgleichen; beim Zurückkehren in die App höchstens alle 10 Minuten */
 function icuSoon() { if (!icuOn()) return; clearTimeout(icuTimer); icuTimer = setTimeout(() => icuSync(), 20000); }
-function icuWake() { if (icuOn() && document.visibilityState === 'visible' && Date.now() - Date.parse(ICU.pullAt || 0) > 600000) icuSync(); }
+function icuWake() {
+  if (!icuOn() || document.visibilityState !== 'visible') return;
+  if (ICU.mig !== 'i') { icuMigrate(); return; }
+  if (Date.now() - Date.parse(ICU.pullAt || 0) > 600000) icuSync();
+}
+/* Einmalig nach der Umstellung auf die Berechnung wie intervals.icu: Aktivitäten der letzten 6 Wochen neu bewerten, dann Startwerte übernehmen */
+async function icuMigrate() {
+  if (icuBusy || !PLAN) return;
+  ICU.mig = 'i'; icuSave();
+  await icuSync({ days: 42, refetch: true, loud: true });
+  await icuSeed();
+}
 function icuSection() {
   const on = icuOn();
   return `<section id="icu"><h2>intervals.icu</h2>
