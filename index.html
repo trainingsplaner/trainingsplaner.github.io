@@ -500,7 +500,8 @@ function goalsSorted(st, from) { return (st.goals || []).filter(g => g.start && 
 /* Standardwoche = Idealannahme für die Planung; konkrete Verfügbarkeit gibt es je Woche (weekAvail[Montag]) */
 function daysFor(st, ws) { return (st.weekAvail && st.weekAvail[ws]) || st.days; }
 function idealFrom(days, P) {
-  const L = +((P || {}).longDay ?? 5);
+  const tot = d => d.rest ? 0 : (d.slots || []).reduce((a, s) => a + (+s.max || 0), 0);
+  let L = 5; days.forEach((d, i) => { if (tot(d) > tot(days[L] || {})) L = i; });
   return days.map((d, i) => {
     const base = { rest: !!d.rest, commute: !d.rest && !!d.commute, slots: [] };
     if (d.cm) base.cm = Object.assign({}, d.cm);
@@ -786,6 +787,11 @@ function planWeek(st, w, today, ctx) {
     const Lc = wantLong ? [0, 1, 2, 3, 4, 5, 6].filter(d => longSlot(d)) : [null];
     if (wantLong && !Lc.length) { Lc.push(null); notes.push('Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.'); }
     const kDays = keys.map(kt => [0, 1, 2, 3, 4, 5, 6].filter(d => keySlot(d, kt)));
+    /* Tag der langen Fahrt aus der Verfügbarkeit: je mehr Zeit draußen (bis zur gewünschten Länge), desto besser; der Tag mit dem
+       längsten Fenster bekommt einen kleinen Vorzug. Wochentag oder Wochenende spielt keine Rolle (Trainerpraxis). */
+    const lCap = d => { const s = longSlot(d); return s ? Math.min(s.max, 420) : 0; };
+    const lWant = Math.max(longMin(st, w), r15(clamp(need * shareL, 90, 420)));
+    const lMax = Math.max(1, ...Lc.filter(d => d != null).map(lCap));
     let best = null;
     const tryCombo = (L, B, ks) => {
       const hard = new Set([L, B, ...ks, ...pastHard, ...fixedHard, fixedLong].filter(v => v != null));
@@ -810,7 +816,7 @@ function planWeek(st, w, today, ctx) {
       let sc = 0;
       fixedHard.forEach(f => { if (L === f - 1) sc -= 4; });
       TT.forEach(t => { if (t.int !== 'mittel' || isHardT(t)) return; const f = diffDays(w.start, t.date); if (ks.includes(f + 1)) sc -= 3; });   // nach einem mittleren Termin lieber keine Schlüsseleinheit
-      if (L != null) sc += L === +P.longDay ? 8 : (L >= 5 ? 4 : -8);
+      if (L != null) { const c = lCap(L); sc += 8 * Math.min(1, c / lWant) + (c >= lMax ? 2 : 0); }
       if (b2bWanted && B == null) sc -= 6;
       ks.forEach((k, i) => {
         if (L != null && k === L - 1) sc -= keys[i] === 'ftp' ? 20 : 4;   // nicht direkt vor der langen Fahrt
@@ -1128,7 +1134,8 @@ function timeNeeds(st, w, days, today, sess) {
   const items = [];
   const Lmin = longMin(st, w);
   const longS = sess.find(s => s.longRide && !s.b2b);
-  const lDay = days.find(x => x.d === (+st.prefs.longDay || 5));
+  const outMax = x => Math.max(0, ...((x.slots || []).filter(s => s.where === 'draussen' || s.where === 'beides').map(s => +s.max || 0)));
+  const lDay = days.filter(x => !x.past && !x.event && !x.rest).sort((a, b) => outMax(b) - outMax(a) || b.d - a.d)[0];
   if (w.kind === 'load' || w.kind === 'recovery') {
     const have = longS ? longS.min : 0;
     if (have < Lmin - 10) {
@@ -2028,7 +2035,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 j';
+const APP_VERSION = '9.12.2026 k';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2444,7 +2451,7 @@ function planRulesHtml() {
     <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt „Aktuell Stunden/Woche“ an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
     <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre.</li>
     <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen harten Einheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
-    <li><strong>Schritt 2 – lange Ausfahrt</strong> an deinem langen Tag, im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
+    <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)} ${q(R.knie)}</span></li>
     <li><strong>Schritt 4 – Läufe als Ergänzung:</strong> nie am Tag einer Schlüsseleinheit. Lockere Läufe (bis 45 min) dürfen am Tag davor liegen, lange Läufe (ab 60 min) nicht; Kraft- und Pendeltage werden gemieden, damit kein Radumfang verloren geht. Passen weniger Läufe, plant die App weniger. Koppellauf: zuerst laufen, dann direkt lockeres Rad. <span class="mut">${q(R.praxis)}</span></li>
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
@@ -2582,11 +2589,10 @@ function fBikePrefs() {
   return `<section>
   <h3 style="font-size:24px;margin:18px 0 6px">Rad</h3>
   <div class="grid">${num('prefs.maxIndoor', 'Rolle höchstens (min)', P.maxIndoor)}
-    <label class="f">Tag für die lange Ausfahrt${sel('prefs.longDay', P.longDay, E.DOWL.map((n, i) => [i, n]))}</label>
     <label class="f">Rhythmus${sel('prefs.loadPattern', P.loadPattern, [[2, '2 Wochen Belastung : 1 Entlastung'], [3, '3 : 1']])}</label></div>
   <label class="chk"><input type="checkbox" data-k="prefs.backToBack" ${P.backToBack ? 'checked' : ''}>Back-to-Back-Wochenenden in der spezifischen Phase</label>
   <label class="chk"><input type="checkbox" data-k="prefs.winterVO2" ${P.winterVO2 ? 'checked' : ''}>Winter-Schwerpunkt VO2max (Dez.–Feb.: zwei Intervalleinheiten pro Woche)</label>
-  <p class="note">Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
+  <p class="note">Die lange Ausfahrt legt die App auf den Tag mit dem längsten Zeitfenster draußen – trag sie also einfach über deine Zeiten in der <a href="#verfuegbarkeit">Verfügbarkeit</a> ein. Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
 }
 function fRunStrength() {
   const P = S.prefs, F = P.focus;
@@ -2956,7 +2962,7 @@ function viewSettings() {
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Verfügbarkeit</h1><p class="mut">Ablauf: Am Wochenende siehst du in der Wochenansicht, was die kommende Woche idealerweise verlangt. Dann trägst du hier deine echte Verfügbarkeit ein, und die App plant die Woche darauf um. Einzelne Tage änderst du mit „Tag anpassen“.</p>
   <nav class="subnav" aria-label="Woche wählen">${tabs.map(([k, n]) => `<a href="#verfuegbarkeit" data-act="avtab" data-t="${k}" aria-current="${availTab === k ? 'page' : 'false'}">${n}${k !== 'std' && S.weekAvail && S.weekAvail[W[k]] ? ' ✓' : ''}</a>`).join('')}</nav>
   ${availTab === 'std' ? fWeek() : wk(W[availTab], availTab)}
-  <p class="note">Rad-Vorlieben (Rolle, langer Tag, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
+  <p class="note">Rad-Vorlieben (Rolle, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
 }
 function setPath(path, val) { if (path === 'profile.currentHours') S.profile.hoursDate = today; const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
 function cmDefault() { return { hin: +S.commute.oneWayMin || 45, heim: +S.commute.oneWayMin || 45, leave: S.commute.leave || '07:00', back: S.commute.back || '16:30', quality: S.commute.heimQuality !== false }; }
@@ -3453,7 +3459,7 @@ Grundsätze:
 Heute: ${today} (${E.DOWL[(E.pD(today).getDay() + 6) % 7]}).
 Saisonziele: ${g}.
 Profil: FTP ${p.ftp} W, Schwellen-HF ${p.lthr}, Laufschwelle ${p.runThreshold} /km, aktuell ca. ${p.currentHours} h/Woche, ${+p.maxWeekHours ? 'feste Obergrenze ' + p.maxWeekHours + ' h' : 'keine feste Obergrenze (die App bestimmt den Umfang)'}.
-Verfügbarkeit diese Woche${S.weekAvail && S.weekAvail[availWeeks().cur] ? '' : ' (keine eigenen Angaben, Standardwoche = Idealannahme)'}: ${days}. Wochen ohne eigene Angaben plant die App mit der Standardwoche (großzügige Zeitfenster an den üblichen Trainingstagen); der Athlet trägt die echte Verfügbarkeit jeweils für die laufende und kommende Woche ein. Pendeln: ${S.commute.oneWayMin} min je Richtung. Rolle höchstens ${P.maxIndoor} min. Läufe/Woche: ${P.runsPerWeek}, Kraft/Woche: ${P.strengthPerWeek}. Lange Ausfahrt bevorzugt: ${E.DOWL[P.longDay]}.
+Verfügbarkeit diese Woche${S.weekAvail && S.weekAvail[availWeeks().cur] ? '' : ' (keine eigenen Angaben, Standardwoche = Idealannahme)'}: ${days}. Wochen ohne eigene Angaben plant die App mit der Standardwoche (großzügige Zeitfenster an den üblichen Trainingstagen); der Athlet trägt die echte Verfügbarkeit jeweils für die laufende und kommende Woche ein. Pendeln: ${S.commute.oneWayMin} min je Richtung. Rolle höchstens ${P.maxIndoor} min. Läufe/Woche: ${P.runsPerWeek}, Kraft/Woche: ${P.strengthPerWeek}. Lange Ausfahrt: am Tag mit dem längsten Zeitfenster draußen (kein fester Wochentag).
 Aktuelle Woche: ${wp ? E.PHASE[wp.week.phase].n + ', ' + KIND[wp.week.kind] : 'unbekannt'}.
 
 Quellen der App:
