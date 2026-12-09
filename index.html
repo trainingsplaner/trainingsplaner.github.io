@@ -1986,7 +1986,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 e';
+const APP_VERSION = '9.12.2026 f';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2622,26 +2622,38 @@ function icuBike(s) {
   });
   return icuRepeat(lines);
 }
-/* Laufen: Tempo in Prozent der Schwelle (intervals.icu kennt dieselbe Laufschwelle wie die App) */
+/* Laufen: ein Tempo je Schritt (Prozent der Laufschwelle – intervals.icu kennt dieselbe Schwelle; COROS legt den eingestellten Tempobereich darum).
+   Dazu in der Beschreibung die passende Herzfrequenz zur Kontrolle: Tempo- und HF-Zonen nach Friel (wie in intervals.icu), bei Intervallen mit
+   Vorgabe in % HFmax diese. Kurze Abschnitte unter 2 min ohne HF – der Puls reagiert dafür zu langsam. */
+function icuRunHr(pct, label) {
+  const lthr = +S.profile.lthr || 0, hmax = +S.profile.hrMax || 0;
+  const m = String(label || '').match(/(\d+)\s*[–-]\s*(\d+)\s*%\s*HFmax/);
+  if (m && hmax) return `${Math.round(hmax * m[1] / 100)}–${Math.round(hmax * m[2] / 100)}`;
+  if (!lthr) return '';
+  const r = (a, b) => `${Math.round(lthr * a)}–${Math.round(lthr * b)}`;
+  return pct < 78 ? 'unter ' + Math.round(lthr * .85) : pct < 88 ? r(.85, .89) : pct < 95 ? r(.90, .94) : pct <= 100 ? r(.95, .99) : r(1, 1.02);
+}
 function icuRun(s) {
   const tp = E.paceSec(S.profile.runThreshold) || 270;
-  const pc = sec => Math.round(tp / sec * 100);
-  const out = [];
+  const pc = sec => tp / sec * 100;
+  const out = [], hr = [];
+  /* in Trabpausen bleibt der Puls hoch – dort keine Vorgabe */
+  const note = (name, pct, label, min) => { if (min < 2 || /^(Pause|Gehen|Traben)/i.test(name)) return; const h = icuRunHr(pct, label); const line = `${name}: ${h} bpm`; if (h && !hr.includes(line)) hr.push(line); };
   (s.steps || []).filter(x => x[0] > 0).forEach(x => {
     const cue = icuCue(x[2]), t = String(x[1] || '');
     if (/Steigerung/i.test(x[2]) && /(\d+)\s*×\s*(\d+)\s*s/.test(t)) {
       const m = t.match(/(\d+)\s*×\s*(\d+)\s*s/), n = +m[1], on = +m[2], off = Math.max(10, Math.round((x[0] * 60 - n * on) / n));
-      out.push('', `${n}x`, `- Steigerung ${on}s 105-115% Pace`, `- Traben ${icuDur(off / 60)} 60-75% Pace`, '');
+      for (let k = 0; k < n; k++) out.push(`- Steigerung ${on}s 110% Pace`, `- Traben ${icuDur(off / 60)} 70% Pace`);
       return;
     }
     const p = t.match(/(\d+:\d\d)\s*[–-]\s*(\d+:\d\d)/), one = t.match(/(\d+:\d\d)/);
-    let tgt;
-    if (p) { const a = pc(E.paceSec(p[1])), b = pc(E.paceSec(p[2])); tgt = `${Math.min(a, b)}-${Math.max(a, b)}% Pace`; }
-    else if (one) tgt = pc(E.paceSec(one[1])) + '% Pace';
-    else tgt = '60-75% Pace';
-    out.push(icuLine(cue, icuDur(x[0]), tgt));
+    const pct = p ? (pc(E.paceSec(p[1])) + pc(E.paceSec(p[2]))) / 2 : one ? pc(E.paceSec(one[1])) : 70;
+    out.push(icuLine(cue, icuDur(x[0]), Math.round(pct) + '% Pace'));
+    note(cue || 'Locker', pct, x[2], x[0]);
   });
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const steps = icuRepeat(out);
+  const lthr = +S.profile.lthr;
+  return (hr.length ? `Herzfrequenz zur Kontrolle${lthr ? ' (Schwellen-HF ' + lthr + ')' : ''}:\n${hr.join('\n')}\n\n` : '') + steps;
 }
 function icuKraft(s) { return [s.note || '', ...(s.list || []).map(e => '• ' + e[0] + (e[1] ? ' – ' + e[1] : ''))].filter(Boolean).join('\n'); }
 /* Geplante Einheiten ab heute als intervals.icu-Events; Schlüssel: Tag + Sportart + Reihenfolge am Tag */
