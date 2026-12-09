@@ -451,7 +451,7 @@ const RUN = {
   r44:   { t: 'Lauf 4×4 min', min: 45, hard: true, IF: .90, lvl: 'Studie', use: 'Aufbau vor Laufzielen; als VO2max-Einheit, wenn das Rad pausiert',
     why: 'Der am besten belegte Lauf-Intervallklassiker für die VO2max.', ref: 'h44', how: 'Je 4 min bei 90–95 % deiner maximalen Herzfrequenz, 3 min Traben. Die erste Wiederholung nicht überziehen – der Puls braucht 1–2 min. Flach oder leicht bergauf.' },
   rthr:  { t: 'Schwellenlauf 5×6 min', min: 55, hard: true, IF: .88, lvl: 'Praxis', use: 'Grundlage und Aufbau vor Laufzielen',
-    why: 'Viel Zeit knapp unter der Laufschwelle mit kurzen Pausen.', ref: 'nor', how: 'Etwas langsamer als dein Schwellentempo, 1 min Gehen oder Traben. Du solltest jedes Intervall noch länger halten können.' }
+    why: 'Viel Zeit knapp unter der Laufschwelle mit kurzen Pausen.', ref: 'nor', how: 'Puls 92–97 % deiner Schwellen-HF – in den ersten 1–2 min steigt er noch, also nicht hinterherjagen. 1 min Gehen oder Traben. Du solltest jedes Intervall noch länger halten können.' }
 };
 const RUNQ = Object.keys(RUN).filter(k => RUN[k].hard);
 const RUNTEST = {
@@ -462,13 +462,22 @@ const RUNTEST = {
   cooper: { t: 'Cooper-Test 12 min', min: 40, ref: 'cooper', lvl: 'Studie', out: 'VO2max (Schätzung)', use: 'zur groben Standortbestimmung',
     how: '15 min einlaufen. 12 min so weit wie möglich laufen, gleichmäßig einteilen. Gemessene Strecke eintragen. Die Formel schätzt die VO2max; für die Trainingssteuerung sind 30-min-Lauf oder Critical Speed nützlicher.' }
 };
+/* Läufe werden über den Puls gesteuert (hügeliges Gelände: Tempo schwankt mit der Steigung, der Puls zeigt die Belastung).
+   Schritt: [min, Tempo als Richtwert im Flachen, Name, Puls] – Puls = ['lt'|'mx', von, bis] als Anteil der Schwellen-HF bzw. HFmax, null = ohne Vorgabe.
+   Locker 70–85 % Schwellen-HF (Zone 1 nach Friel, wie intervals.icu), knapp unter Schwelle 92–97 % (Trainerpraxis), 4×4 bei 90–95 % HFmax (Helgerud 2007).
+   Steigerungen und Trabpausen ohne Vorgabe – der Puls reagiert dafür zu langsam. */
+const RUN_EZ = ['lt', .70, .85];
 function runSteps(type, m, tp) {
   const e1 = fmtPace(tp * 1.20), e2 = fmtPace(tp * 1.30);
-  if (type === 'r44') { const core = 25, wu = Math.max(12, Math.round((m - core) * .6)); return [[wu, `${e1}–${e2} /km`, 'Einlaufen'], ...rep(4, [[4, `${fmtPace(tp * .92)}–${fmtPace(tp * .96)} /km`, '4 min hart (90–95 % HFmax)'], [3, 'Traben', 'Pause']]).slice(0, -1), [Math.max(5, m - core - wu), `${e2} /km`, 'Auslaufen']]; }
-  if (type === 'rthr') { const core = 34, wu = Math.max(12, Math.round((m - core) * .6)); return [[wu, `${e1}–${e2} /km`, 'Einlaufen'], ...rep(5, [[6, `${fmtPace(tp * 1.01)}–${fmtPace(tp * 1.05)} /km`, 'Knapp unter Schwelle'], [1, 'Gehen/Traben', 'Pause']]).slice(0, -1), [Math.max(5, m - core - wu), `${e2} /km`, 'Auslaufen']]; }
-  if (type === 'strides') return [[m - 10, `${e1}–${e2} /km`, 'Locker'], [8, '6×20 s zügig, 60 s Gehen/Traben', 'Steigerungen'], [2, `${e2} /km`, 'Auslaufen']];
-  return [[m, `${e1}–${e2} /km`, type === 'long' ? 'Gleichmäßig locker' : 'Locker']];
+  if (type === 'r44') { const core = 25, wu = Math.max(12, Math.round((m - core) * .6)); return [[wu, `${e1}–${e2} /km`, 'Einlaufen', RUN_EZ], ...rep(4, [[4, `${fmtPace(tp * .92)}–${fmtPace(tp * .96)} /km`, '4 min hart (90–95 % HFmax)', ['mx', .90, .95]], [3, 'Traben', 'Pause', null]]).slice(0, -1), [Math.max(5, m - core - wu), `${e2} /km`, 'Auslaufen', RUN_EZ]]; }
+  if (type === 'rthr') { const core = 34, wu = Math.max(12, Math.round((m - core) * .6)); return [[wu, `${e1}–${e2} /km`, 'Einlaufen', RUN_EZ], ...rep(5, [[6, `${fmtPace(tp * 1.01)}–${fmtPace(tp * 1.05)} /km`, 'Knapp unter Schwelle', ['lt', .92, .97]], [1, 'Gehen/Traben', 'Pause', null]]).slice(0, -1), [Math.max(5, m - core - wu), `${e2} /km`, 'Auslaufen', RUN_EZ]]; }
+  if (type === 'strides') return [[m - 10, `${e1}–${e2} /km`, 'Locker', RUN_EZ], [8, '6×20 s zügig, 60 s Gehen/Traben', 'Steigerungen', null], [2, `${e2} /km`, 'Auslaufen', RUN_EZ]];
+  return [[m, `${e1}–${e2} /km`, type === 'long' ? 'Gleichmäßig locker' : 'Locker', RUN_EZ]];
 }
+/* Pulsbereich eines Laufschritts in bpm (null ohne Vorgabe oder ohne Profilwert) und Tempo-Richtwert */
+function runHr(x, prof) { const h = x && x[3]; if (!h) return null; const b = h[0] === 'mx' ? +(prof || {}).hrMax : +(prof || {}).lthr; return b ? [Math.round(b * h[1]), Math.round(b * h[2])] : null; }
+const runPace = x => { const m = String((x && x[1]) || '').match(/\d+:\d\d(?:\s*[–-]\s*\d+:\d\d)?\s*\/km/); return m ? m[0] : ''; };
+function runTgt(x, prof) { const h = runHr(x, prof), p = runPace(x); return h ? `${h[0]}–${h[1]} bpm` + (p ? ` (flach ≈ ${p})` : '') : String(x[1] || ''); }
 const runTSS = (m, tp, type) => { const f = type && RUN[type] && RUN[type].IF || 1 / 1.25; return Math.round(m / 60 * f * f * 100); };
 
 /* Kraft: Übungen je Fokus */
@@ -1330,6 +1339,21 @@ function slotNote(s, d) {
   if (mates.every(x => x.sport === 'kraft')) return 'nach der Kraft';
   return 'Reihenfolge egal';
 }
+/* Wochensummen mit dem, was tatsächlich gemacht wurde: vergangene Tage nur die Aktivitäten, heute erledigte Einheiten mit ihrer echten Dauer
+   (statt der geplanten), dazu Aktivitäten ohne geplante Einheit; offene Einheiten von heute und später zählen wie geplant. */
+function actualTotals(wp, today) {
+  const t = wp.totals; let bike = 0, run = 0, kraft = 0, tss = 0, done = 0;
+  const put = (sp, min, ts, isDone) => { if (sp === 'rad') bike += min; else if (sp === 'lauf') run += min; else if (sp === 'kraft') kraft += min; else return; tss += +ts || 0; if (isDone && sp !== 'kraft') done += min; };
+  const act = (a) => put(a.sport, (+a.dur || 0) / 60, a.tss, true);
+  wp.days.forEach(d => {
+    const acts = d.acts || [];
+    if (d.date < today) { acts.forEach(act); return; }
+    const used = new Set();
+    d.sessions.forEach(s => { const a = s.matched && acts.find(x => x.id === s.matched); if (a) { used.add(a.id); act(a); } else if (s.sport !== 'event') put(s.sport, +s.min || 0, s.tss, false); });
+    acts.filter(a => !used.has(a.id)).forEach(act);
+  });
+  Object.assign(t, { bike: Math.round(bike), run: Math.round(run), kraft: Math.round(kraft), endu: Math.round(bike + run), tss: Math.round(tss), done: Math.round(done), free: Math.max(0, t.avail - Math.round(bike + run + kraft)) });
+}
 function attachActs(weeks, acts) {
   const by = {}; (acts || []).forEach(a => { (by[a.date] = by[a.date] || []).push(a); });
   weeks.forEach(wp => wp.days.forEach(d => {
@@ -1405,6 +1429,7 @@ function runPlan(st, today, acts, hist, tf) {
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
   applySubs(weeks, st2);
   attachActs(weeks, acts);
+  if ((acts || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
   const proj = project(st2, weeks, today, acts);
   const byWeek = {};
   proj.series.forEach(p => { byWeek[monday(p.date)] = p; });
@@ -1533,7 +1558,7 @@ function toZwo(s) {
 function describe(s, st) {
   const ftp = +st.profile.ftp;
   if (s.sport === 'rad') return s.steps.map(x => `${fmtDur(x[0])} ${x[3]}: ${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W`).join('\n');
-  if (s.sport === 'lauf') return s.steps.map(x => `${fmtDur(x[0])} ${x[2]}: ${x[1]}`).join('\n');
+  if (s.sport === 'lauf') return s.steps.map(x => `${fmtDur(x[0])} ${x[2]}: ${runTgt(x, st.profile)}`).join('\n');
   if (s.sport === 'kraft') return s.note + '\n' + s.list.map(e => '• ' + e[0]).join('\n');
   return '';
 }
@@ -1583,7 +1608,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2035,7 +2060,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 l';
+const APP_VERSION = '9.12.2026 m';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2313,7 +2338,7 @@ function viewWeek() {
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
   ${w.start <= today && today <= end ? hintBox() + ciCard() : ''}
   <div class="figs">
-    <div class="fig1"><div class="num">${H(t.bike)}<span class="small mut"> h Rad</span></div><div class="lbl">Ziel ${H(t.target)} h Rad · dazu ${H(t.run + t.kraft)} h Sonstiges</div>
+    <div class="fig1"><div class="num">${H(t.bike)}<span class="small mut"> h Rad</span></div><div class="lbl">Ziel ${H(t.target)} h Rad · dazu ${H(t.run + t.kraft)} h Sonstiges</div>${t.done != null ? `<div class="lbl">davon erledigt ${H(t.done)} h (mit echter Dauer, Rad + Lauf)</div>` : ''}
       <div class="split" aria-hidden="true"><i style="width:${pct(t.bike)}%;background:var(--acc)"></i><i style="width:${pct(t.run)}%;background:var(--run)"></i><i style="width:${pct(t.kraft)}%;background:var(--kraft)"></i></div>
       <div class="lbl">Rad ${H(t.bike)} · Lauf ${H(t.run)} · Kraft ${H(t.kraft)}</div></div>
     <div class="fig1"><div class="num">${H(t.free)}</div><div class="lbl">von ${H(t.avail)} h Zeitfenstern bleiben frei</div></div>
@@ -2336,7 +2361,7 @@ function openSession(id) {
   const ftp = +S.profile.ftp;
   let body = '';
   if (s.sport === 'rad') body = `<div class="steplist">${s.steps.map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[3])}</span><b>${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W</b></div>`).join('')}</div>`;
-  else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[2])}</span><b>${esc(x[1])}</b></div>`).join('')}</div><p class="small mut">Pace aus deiner Laufschwelle ${esc(S.profile.runThreshold)} /km. Locker heißt: du könntest dich unterhalten.</p>`;
+  else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(runRow).join('')}</div><p class="small mut">Vorgabe ist der Puls – bei uns ist es zu hügelig für ein festes Tempo. Das Tempo gilt nur im Flachen als Richtwert. Puls aus Schwellen-HF ${+S.profile.lthr || '–'} und HF max ${+S.profile.hrMax || '–'}, Tempo aus deiner Laufschwelle ${esc(S.profile.runThreshold)} /km. Bergauf ruhig gehen, wenn der Puls sonst zu hoch geht.</p>`;
   else if (s.sport === 'kraft') body = `<p>${esc(s.note)}</p><div class="steplist">${s.list.map(e => `<div><b>•</b><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></div>`).join('')}</div>`;
   else body = `<p>${esc(s.why)}</p>`;
   const food = s.sport === 'rad' && s.min >= 90 ? `<p><strong>Verpflegung:</strong> 60–90 g Kohlenhydrate pro Stunde (${esc(E.REF.ernaehr)})</p>` : '';
@@ -2357,6 +2382,8 @@ function openSession(id) {
   $('#dlg').classList.add('open');
 }
 /* ---------- Erledigt ---------- */
+/* Laufschritt: Puls fett als Vorgabe, Tempo klein als Richtwert im Flachen */
+function runRow(x) { const h = E.runHr(x, S.profile), p = E.runPace(x); return `<div><b>${fmtD(x[0])}</b><span>${esc(x[2])}${h && p ? `<br><span class="small mut">flach ≈ ${esc(p)}</span>` : ''}</span><b>${h ? h[0] + '–' + h[1] + ' bpm' : esc(x[1])}</b></div>`; }
 function doneLine(s) { const a = ACTS.find(x => x.id === s.matched); return a ? `<span class="dn">✓ erledigt ${H(a.dur / 60)} h · ${a.tss} TSS${a.manual ? ' · manuell' : ''}</span>` : ''; }
 function doneBox(s) {
   if (s.sport === 'event') return '';
@@ -2690,38 +2717,27 @@ function icuBike(s) {
   });
   return icuRepeat(lines);
 }
-/* Laufen: ein Tempo je Schritt (Prozent der Laufschwelle – intervals.icu kennt dieselbe Schwelle; COROS legt den eingestellten Tempobereich darum).
-   Dazu in der Beschreibung die passende Herzfrequenz zur Kontrolle: Tempo- und HF-Zonen nach Friel (wie in intervals.icu), bei Intervallen mit
-   Vorgabe in % HFmax diese. Kurze Abschnitte unter 2 min ohne HF – der Puls reagiert dafür zu langsam. */
-function icuRunHr(pct, label) {
-  const lthr = +S.profile.lthr || 0, hmax = +S.profile.hrMax || 0;
-  const m = String(label || '').match(/(\d+)\s*[–-]\s*(\d+)\s*%\s*HFmax/);
-  if (m && hmax) return `${Math.round(hmax * m[1] / 100)}–${Math.round(hmax * m[2] / 100)}`;
-  if (!lthr) return '';
-  const r = (a, b) => `${Math.round(lthr * a)}–${Math.round(lthr * b)}`;
-  return pct < 78 ? 'unter ' + Math.round(lthr * .85) : pct < 88 ? r(.85, .89) : pct < 95 ? r(.90, .94) : pct <= 100 ? r(.95, .99) : r(1, 1.02);
-}
+/* Laufen: Vorgabe ist der Puls (% Schwellen-HF bzw. % HFmax – intervals.icu rechnet mit denselben Werten aus seinen Einstellungen).
+   Kein Tempo als Ziel: COROS verliert Vorgaben, wenn ein Workout Tempo und Puls mischt. Steigerungen und Pausen ohne Vorgabe.
+   Das Tempo steht nur als Richtwert für flache Abschnitte in der Beschreibung. */
 function icuRun(s) {
-  const tp = E.paceSec(S.profile.runThreshold) || 270;
-  const pc = sec => tp / sec * 100;
-  const out = [], hr = [];
-  /* in Trabpausen bleibt der Puls hoch – dort keine Vorgabe */
-  const note = (name, pct, label, min) => { if (min < 2 || /^(Pause|Gehen|Traben)/i.test(name)) return; const h = icuRunHr(pct, label); const line = `${name}: ${h} bpm`; if (h && !hr.includes(line)) hr.push(line); };
+  const out = [], pace = [], bpm = [];
   (s.steps || []).filter(x => x[0] > 0).forEach(x => {
-    const cue = icuCue(x[2]), t = String(x[1] || '');
+    const cue = icuCue(x[2]), t = String(x[1] || ''), h = x[3];
     if (/Steigerung/i.test(x[2]) && /(\d+)\s*×\s*(\d+)\s*s/.test(t)) {
       const m = t.match(/(\d+)\s*×\s*(\d+)\s*s/), n = +m[1], on = +m[2], off = Math.max(10, Math.round((x[0] * 60 - n * on) / n));
-      for (let k = 0; k < n; k++) out.push(`- Steigerung ${on}s 110% Pace`, `- Traben ${icuDur(off / 60)} 70% Pace`);
+      for (let k = 0; k < n; k++) out.push(`- Steigerung ${on}s`, `- Traben ${icuDur(off / 60)}`);
       return;
     }
-    const p = t.match(/(\d+:\d\d)\s*[–-]\s*(\d+:\d\d)/), one = t.match(/(\d+:\d\d)/);
-    const pct = p ? (pc(E.paceSec(p[1])) + pc(E.paceSec(p[2]))) / 2 : one ? pc(E.paceSec(one[1])) : 70;
-    out.push(icuLine(cue, icuDur(x[0]), Math.round(pct) + '% Pace'));
-    note(cue || 'Locker', pct, x[2], x[0]);
+    out.push(icuLine(cue, icuDur(x[0]), h ? `${Math.round(h[1] * 100)}-${Math.round(h[2] * 100)}% ${h[0] === 'mx' ? 'HR' : 'LTHR'}` : '').replace(/\s+$/, ''));
+    const name = cue || 'Locker', r = E.runHr(x, S.profile), p = E.runPace(x);
+    if (r) { const l = `${name}: ${r[0]}–${r[1]} bpm`; if (!bpm.includes(l)) bpm.push(l); }
+    if (h && p) { const l = `${name}: ${p}`; if (!pace.includes(l)) pace.push(l); }
   });
-  const steps = icuRepeat(out);
-  const lthr = +S.profile.lthr;
-  return (hr.length ? `Herzfrequenz zur Kontrolle${lthr ? ' (Schwellen-HF ' + lthr + ')' : ''}:\n${hr.join('\n')}\n\n` : '') + steps;
+  const head = [];
+  if (bpm.length) head.push(`Puls (Schwellen-HF ${+S.profile.lthr || '–'}, HF max ${+S.profile.hrMax || '–'}):\n${bpm.join('\n')}`);
+  if (pace.length) head.push(`Tempo nur als Richtwert im Flachen:\n${pace.join('\n')}`);
+  return (head.length ? head.join('\n\n') + '\n\n' : '') + icuRepeat(out);
 }
 function icuKraft(s) { return [s.note || '', ...(s.list || []).map(e => '• ' + e[0] + (e[1] ? ' – ' + e[1] : ''))].filter(Boolean).join('\n'); }
 /* Geplante Einheiten ab heute als intervals.icu-Events; Schlüssel: Tag + Sportart + Reihenfolge am Tag */
@@ -3211,10 +3227,10 @@ function viewLib() {
   };
   const tp = E.paceSec(S.profile.runThreshold) || 300;
   const run = Object.keys(E.RUN).map(k => { const R = E.RUN[k];
-    if (!R.hard) return `<article class="lib card"><h3>${esc(R.t)}</h3><p>${esc(R.why)}</p><p class="small mut">Tempo locker: ${E.fmtPace(tp * 1.2)}–${E.fmtPace(tp * 1.3)} /km (aus deiner Laufschwelle). ${esc(E.REF.praxis)}</p></article>`;
+    if (!R.hard) { const h = E.runHr([0, '', '', ['lt', .70, .85]], S.profile); return `<article class="lib card"><h3>${esc(R.t)}</h3><p>${esc(R.why)}</p><p class="small mut">Puls locker: ${h ? h[0] + '–' + h[1] + ' bpm' : '70–85 %'} (70–85 % deiner Schwellen-HF, Zone 1 nach Friel); im Flachen etwa ${E.fmtPace(tp * 1.2)}–${E.fmtPace(tp * 1.3)} /km. Bergauf gehen, wenn der Puls sonst darüber geht. ${esc(E.REF.praxis)}</p></article>`; }
     return `<article class="lib card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3>${esc(R.t)}</h3><span class="lv ${LVLC[R.lvl] || ''}">${esc(LVLT[R.lvl] || R.lvl)}</span></div>
       <div class="mut small">Beispiel ${H(R.min)} h · ${esc(R.use)}</div><p>${esc(R.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(R.how)}</p>
-      <div class="steplist small">${E.runSteps(k, R.min, tp).map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[2])}</span><b>${esc(x[1])}</b></div>`).join('')}</div>
+      <div class="steplist small">${E.runSteps(k, R.min, tp).map(runRow).join('')}</div>
       <p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[R.ref] || '')}</p><div class="row"><button class="btn sm" data-act="libplan" data-id="${k}">Einplanen …</button></div></article>`; }).join('');
   const kr = ['aufbau', 'heavy', 'erhalt'].map(k => { const P = E.strengthPlan(k, S.prefs.focus || {}); return `<article class="lib card"><h3>${esc(P.t)}</h3><p class="small">${esc(P.note)}</p><ul class="small">${P.list.map(e => `<li>${esc(e[0])} <span class="mut">– ${esc(e[1])}</span></li>`).join('')}</ul></article>`; }).join('');
   return `<h1 style="font-size:clamp(30px,5vw,44px)">Workout-Bibliothek</h1>
