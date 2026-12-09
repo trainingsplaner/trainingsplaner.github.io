@@ -2035,7 +2035,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 k';
+const APP_VERSION = '9.12.2026 l';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2752,7 +2752,7 @@ async function icuPush(force) {
   if (!force && ICU.sig === sig && ICU.pushDay === today) return { n: 0, del: 0, same: true };
   const res = evs.length ? await (await icuFetch(icuAth() + '/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(evs) })).json().catch(() => []) : [];
   const keep = new Set(evs.keys);
-  const cur = await (await icuFetch(`${icuAth()}/events?oldest=${today}&newest=${E.addD(today, ICU_DAYS + 7)}&category=WORKOUT`)).json();
+  const cur = await (await icuFetch(`${icuAth()}/events?oldest=${today}T00:00:00&newest=${E.addD(today, ICU_DAYS + 7)}T23:59:59&category=WORKOUT`)).json();
   let del = 0;
   for (const e of cur || []) {
     if (!e.external_id || !String(e.external_id).startsWith('tp:') || keep.has(e.external_id) || e.paired_activity_id) continue;
@@ -2765,7 +2765,8 @@ async function icuPush(force) {
 /* Erledigte Aktivitäten holen: FIT-Datei laden und wie einen Datei-Upload auswerten */
 async function icuPull(days, refetch) {
   const from = E.addD(today, -(days || (ICU.pullDay ? Math.min(42, Math.max(3, E.diffDays(ICU.pullDay, today) + 2)) : 42)));
-  const list = await (await icuFetch(`${icuAth()}/activities?oldest=${from}&newest=${today}`)).json();
+  // mit Uhrzeit: ein reines Datum als „newest“ liest intervals.icu als 0:00 Uhr – Einheiten von heute fehlten dann
+  const list = await (await icuFetch(`${icuAth()}/activities?oldest=${from}T00:00:00&newest=${today}T23:59:59`)).json();
   const have = ACTS.map(a => +a.start || 0), seen = new Set(ICU.seen || []);
   let ok = 0, skip = 0; const bad = [];
   for (const x of list || []) {
@@ -2829,12 +2830,16 @@ async function icuSeed() {
   } catch (e) { toast('intervals.icu: ' + ((e && e.message) || 'Fehler')); }
 }
 function icuStatus(t) { ICU.status = t; const el = $('#icuStat'); if (el) el.textContent = t; }
-/* Nach Planänderungen gesammelt abgleichen; beim Zurückkehren in die App höchstens alle 10 Minuten */
+/* Nach Planänderungen gesammelt abgleichen; beim Start und beim Zurückkehren in die App höchstens alle 2 Minuten */
 function icuSoon() { if (!icuOn()) return; clearTimeout(icuTimer); icuTimer = setTimeout(() => icuSync(), 20000); }
+let icuWakeTry = 0;
 function icuWake() {
   if (!icuOn() || document.visibilityState !== 'visible') return;
+  if (E.fD(new Date()) !== today) { location.reload(); return; }   // App lief über Mitternacht weiter: „heute“ neu bestimmen
+  if (!PLAN) { if (icuWakeTry++ < 20) setTimeout(icuWake, 3000); return; }   // beim Start: warten, bis der Plan geladen ist
+  icuWakeTry = 0;
   if (ICU.mig !== 'i') { icuMigrate(); return; }
-  if (Date.now() - Date.parse(ICU.pullAt || 0) > 600000) icuSync();
+  if (Date.now() - Date.parse(ICU.pullAt || 0) > 120000) icuSync();
 }
 /* Einmalig nach der Umstellung auf die Berechnung wie intervals.icu: Aktivitäten der letzten 6 Wochen neu bewerten, dann Startwerte übernehmen */
 async function icuMigrate() {
