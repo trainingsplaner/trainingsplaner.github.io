@@ -1612,7 +1612,7 @@ function parseFit(buf) {
   };
   const read = (def, at) => { const m = {}; for (const f of def.fields) m[f.num] = val(f, at + f.off, def.le); return m; };
   const handle = (g, m) => {
-    if (g === 20) rec.push({ t: m[253], p: m[7], hr: m[3], cad: m[4], d: m[5] != null ? m[5] / 100 : null, v: m[73] != null ? m[73] / 1000 : m[6] != null ? m[6] / 1000 : null });
+    if (g === 20) rec.push({ t: m[253], p: m[7], hr: m[3], cad: m[4], d: m[5] != null ? m[5] / 100 : null, v: m[73] != null ? m[73] / 1000 : m[6] != null ? m[6] / 1000 : null, alt: m[78] != null ? m[78] / 5 - 500 : m[2] != null ? m[2] / 5 - 500 : null });
     else if (g === 18) ses.push(m);
     else if (g === 19) laps.push(m);
     else if (g === 0 && ftype == null) ftype = m[0];      // file_id.type: 4 = Aktivität, 5 = Workout, 6 = Strecke
@@ -1656,7 +1656,42 @@ async function unpack(buf) {
 
 function localDate(unix) { const d = new Date(unix * 1000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
-/* Auswertung. prof: {ftp, lthr} */
+
+/* Belastung wie intervals.icu, wenn keine (Rad-)Leistung vorliegt:
+   - HRSS (normalisierter TRIMP nach Banister, Faktor für Männer 0,64·e^(1,92·x)); 100 = 1 h an der Schwellen-HF.
+     Nachgerechnet an einem Lauf aus intervals.icu: TRIMP 147, HRSS 82 – diese Formel ergibt 81.
+   - Laufen mit Strecke: Tempo-Belastung = Stunden × (GAP-Tempo / Schwellentempo)² × 100 über die Bewegungszeit.
+     intervals.icu nutzt das GAP-Modell von Strava (nicht veröffentlicht); hier die Energiekosten nach Minetti et al. 2002 –
+     auf flachen Strecken gleich, an Steigungen leicht abweichend. */
+function hrssOf(HR, prof) {
+  const mx = +prof.hrMax, lt = +prof.lthr, rest = +prof.restHr || 50;
+  if (!mx || !lt || mx <= rest || lt <= rest) return null;
+  const k = x => x * 0.64 * Math.exp(1.92 * x);
+  let tr = 0, n = 0;
+  for (const h of HR) { if (!(h > 0)) continue; tr += k(Math.min(1, Math.max(0, (h - rest) / (mx - rest)))) / 60; n++; }
+  if (n < 60) return null;
+  return Math.round(tr / (60 * k((lt - rest) / (mx - rest))) * 100);
+}
+const minetti = i => 155.4 * i ** 5 - 30.4 * i ** 4 - 43.3 * i ** 3 + 46.3 * i ** 2 + 19.5 * i + 3.6;   // J/kg/m, flach 3,6
+function paceLoadOf(recs, prof) {
+  const tp = +prof.tp; if (!tp) return null;
+  let mov = 0, gd = 0, cd = 0, ct = 0, ca = null;
+  const flush = (alt) => { if (!cd) return; const g = alt != null && ca != null ? Math.max(-0.45, Math.min(0.45, (alt - ca) / cd)) : 0; gd += cd * minetti(g) / 3.6; mov += ct; cd = 0; ct = 0; ca = alt; };
+  for (let i = 1; i < recs.length; i++) {
+    const a = recs[i - 1], b = recs[i], dt = b.t - a.t;
+    if (dt <= 0 || dt > 5 || a.d == null || b.d == null) continue;
+    const dd = b.d - a.d;
+    if (dd <= 0 || dd / dt < 0.5) continue;          // Stehen zählt nicht zur Bewegungszeit
+    if (ca == null) ca = a.alt;
+    cd += dd; ct += dt;
+    if (cd >= 20) flush(b.alt);
+  }
+  flush(null);
+  if (mov < 300 || !gd) return null;
+  const v = gd / mov, IF = v / (1000 / tp);
+  return { tss: Math.round(mov / 3600 * IF * IF * 100), gap: Math.round(1000 / v), mov: Math.round(mov) };
+}
+/* Auswertung. prof: {ftp, lthr, hrMax, restHr, tp (Laufschwelle s/km), ftpLog} */
 function analyze(buf, prof) {
   const f = parseFit(buf);
   const s = f.ses[0] || {};
@@ -1719,10 +1754,15 @@ function analyze(buf, prof) {
     const step = Math.max(1, Math.floor(n / 120)); const prof2 = [];
     for (let i = 0; i < n; i += step) { let a = 0, c = 0; for (let k = i; k < Math.min(n, i + step); k++) { a += P[k]; c++; } prof2.push(Math.round(a / c)); }
     out.profile = prof2;
-  } else if (avgHR && prof.lthr) {
-    const r = avgHR / +prof.lthr;
-    Object.assign(out, { tss: Math.round(dur / 3600 * r * r * 100), tssSrc: 'Herzfrequenz (Schätzung)' });
-  } else out.tss = Math.round(dur / 3600 * 40), out.tssSrc = 'Dauer (grobe Schätzung)';
+  } else {
+    // Reihenfolge wie in intervals.icu (Leistung, Tempo, HF): Laufleistung zählt nicht (keine Lauf-FTP), also Tempo vor Herzfrequenz
+    const hs = hrssOf(HR, prof), pl = sport === 'lauf' ? paceLoadOf(recs, prof) : null;
+    if (pl) Object.assign(out, { tss: pl.tss, tssSrc: 'Tempo (GAP)', gap: pl.gap, moving: pl.mov });
+    else if (hs != null) Object.assign(out, { tss: hs, tssSrc: 'Herzfrequenz (HRSS)' });
+    else if (avgHR && prof.lthr) { const r = avgHR / +prof.lthr; Object.assign(out, { tss: Math.round(dur / 3600 * r * r * 100), tssSrc: 'Herzfrequenz (Schätzung)' }); }
+    else out.tss = Math.round(dur / 3600 * 40), out.tssSrc = 'Dauer (grobe Schätzung)';
+    if (hs != null) out.hrss = hs;
+  }
   if (sport === 'lauf' && dist > 0) out.pace = Math.round(dur / (dist / 1000));
   return out;
 }
@@ -1988,7 +2028,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 g';
+const APP_VERSION = '9.12.2026 h';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2490,7 +2530,8 @@ function fProfile() {
   return `<section><h2>Leistung &amp; Fitness</h2>
   <div class="grid">${num('profile.ftp', 'FTP (W)', p.ftp)}${num('profile.hrMax', 'HF max', p.hrMax)}${num('profile.lthr', 'Schwellen-HF', p.lthr)}
   <label class="f">Laufschwelle (min/km)<input data-k="profile.runThreshold" value="${esc(p.runThreshold)}" placeholder="4:20"></label>
-  ${num('profile.weight', 'Gewicht (kg)', p.weight)}</div>
+  ${num('profile.weight', 'Gewicht (kg)', p.weight)}${num('profile.restHr', 'Ruhepuls', p.restHr || 50)}</div>
+  <p class="note">Läufe bewertet die App wie intervals.icu über das Tempo im Verhältnis zur Laufschwelle (Steigungen eingerechnet), Einheiten ohne Wattmessung über die Herzfrequenz (HRSS mit Ruhepuls, Schwellen-HF und HF max). Krafttraining zählt nur zur Ermüdung.</p>
   ${fit}
   <h3 style="font-size:24px;margin:18px 0 6px">Trainingsstand &amp; Belastbarkeit</h3>
   <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
@@ -2698,22 +2739,26 @@ async function icuPush(force) {
   return { n: evs.length, del, noSteps };
 }
 /* Erledigte Aktivitäten holen: FIT-Datei laden und wie einen Datei-Upload auswerten */
-async function icuPull(days) {
+async function icuPull(days, refetch) {
   const from = E.addD(today, -(days || (ICU.pullDay ? Math.min(42, Math.max(3, E.diffDays(ICU.pullDay, today) + 2)) : 42)));
   const list = await (await icuFetch(`${icuAth()}/activities?oldest=${from}&newest=${today}`)).json();
   const have = ACTS.map(a => +a.start || 0), seen = new Set(ICU.seen || []);
   let ok = 0, skip = 0; const bad = [];
   for (const x of list || []) {
-    if (!x || !x.id || seen.has(x.id)) continue;
+    if (!x || !x.id || (!refetch && seen.has(x.id))) continue;
     if (x.source === 'STRAVA' || x._note) { skip++; continue; }
     const st = Math.round(Date.parse(x.start_date || x.start_date_local) / 1000);
-    if (st && have.some(t => Math.abs(t - st) <= 120)) { seen.add(x.id); continue; }
+    if (!refetch && st && have.some(t => Math.abs(t - st) <= 120)) { seen.add(x.id); continue; }
     try {
       const raw = await (await icuFetch(`/activity/${encodeURIComponent(x.id)}/file`)).arrayBuffer();
       const buf = await window.FIT.unpack(raw);
-      const a = window.FIT.analyze(buf, { ftp: S.profile.ftp, lthr: S.profile.lthr, ftpLog: S.profile.ftpLog });
+      const a = window.FIT.analyze(buf, fitProf());
       a.file = ('intervals.icu: ' + (x.name || x.type || x.id)).slice(0, 80); a.icu = x.id;
       if (x.type === 'WeightTraining') a.sport = 'kraft';
+      if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
+        const prev = ACTS.find(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120);
+        if (prev) { ['unreliable', 'maxEffort', 'planType'].forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.id !== a.id) removeAct(prev.id); }
+      }
       const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
       await storeAct(a); seen.add(x.id); ok++;
@@ -2728,7 +2773,7 @@ async function icuSync(opt) {
   if (!icuOn() || icuBusy || !PLAN) return;
   icuBusy = true; icuStatus('Abgleich mit intervals.icu …');
   try {
-    const p = await icuPull(opt.days);
+    const p = await icuPull(opt.days, opt.refetch);
     if (p.ok) { replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
     const q = await icuPush(opt.force);
     ICU.err = ''; icuSave();
@@ -2768,7 +2813,7 @@ function icuSection() {
   <div class="grid"><label class="f">Athleten-ID<input id="icuAth" value="${esc(ICU.athlete || '')}" placeholder="i123456" autocomplete="off"></label>
   <label class="f">API-Schlüssel<input id="icuKey" type="password" value="${ICU.key ? '••••••••' : ''}" placeholder="aus intervals.icu" autocomplete="off"></label></div>
   <p class="note">Beides steht in intervals.icu unter Einstellungen → Entwicklereinstellungen. Der Schlüssel bleibt nur auf diesem Gerät und wird nicht mit Google Drive abgeglichen – auf jedem Gerät einmal eintragen.</p>
-  <div class="row"><button class="btn pri" data-act="icusave">${on ? 'Speichern' : 'Verbinden'}</button>${on ? '<button class="btn" data-act="icusync">Jetzt abgleichen</button><button class="btn" data-act="icupull42">Letzte 6 Wochen holen</button><button class="btn" data-act="icuoff">Trennen</button>' : ''}</div>
+  <div class="row"><button class="btn pri" data-act="icusave">${on ? 'Speichern' : 'Verbinden'}</button>${on ? '<button class="btn" data-act="icusync">Jetzt abgleichen</button><button class="btn" data-act="icupull42">Letzte 6 Wochen neu holen und berechnen</button><button class="btn" data-act="icuoff">Trennen</button>' : ''}</div>
   <p class="small mut" id="icuStat">${esc(ICU.status || (on ? 'Verbunden' : 'Nicht verbunden'))}</p></section>`;
 }
 function icuConnect() {
@@ -2925,13 +2970,14 @@ function viewCal() {
 }
 
 /* ---------- Fortschritt ---------- */
+const fitProf = () => ({ ftp: S.profile.ftp, lthr: S.profile.lthr, hrMax: S.profile.hrMax, restHr: +S.profile.restHr || 50, tp: E.paceSec(S.profile.runThreshold) || 0, ftpLog: S.profile.ftpLog });
 async function importFit(files) {
   if (!files || !files.length) return;
   let ok = 0, bad = [], repl = 0;
   for (const f of files) {
     try {
       const buf = await window.FIT.unpack(await f.arrayBuffer());
-      const a = window.FIT.analyze(buf, { ftp: S.profile.ftp, lthr: S.profile.lthr, ftpLog: S.profile.ftpLog });
+      const a = window.FIT.analyze(buf, fitProf());
       a.file = f.name.slice(0, 80);
       const prev = ACTS.find(x => x.id === a.id); if (prev && prev.unreliable) a.unreliable = true; if (prev && prev.maxEffort) a.maxEffort = true;
       const man = ACTS.filter(x => x.manual && x.date === a.date && x.sport === a.sport).sort((x, y) => Math.abs(x.dur - a.dur) - Math.abs(y.dur - a.dur))[0];
@@ -3607,7 +3653,7 @@ document.addEventListener('click', e => {
   else if (a === 'icusave') icuConnect();
   else if (a === 'icuseed') icuSeed();
   else if (a === 'icusync') icuSync({ loud: true, force: true });
-  else if (a === 'icupull42') icuSync({ loud: true, days: 42 });
+  else if (a === 'icupull42') icuSync({ loud: true, days: 42, refetch: true });
   else if (a === 'icuoff') { ICU = {}; icuSave(); route(true); toast('intervals.icu getrennt – Zugangsdaten auf diesem Gerät gelöscht'); }
   else if (a === 'storechoose') chooseStore(b.dataset.k);
   else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
