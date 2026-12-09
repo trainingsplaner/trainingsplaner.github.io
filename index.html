@@ -1199,7 +1199,8 @@ function history(st, acts, today) {
   if (!dates.length || diffDays(dates[dates.length - 1], today) > 10) return { ctl: +p.ctl || 0, atl: +p.atl || 0, series: [], fromActs: false, stale: !!dates.length };
   let anchor = dates[dates.length - 1];
   for (let i = dates.length - 1; i > 0; i--) { if (diffDays(dates[i - 1], dates[i]) > 7) break; anchor = dates[i - 1]; }
-  if (p.fitDate && p.fitDate > anchor && p.fitDate < today) anchor = p.fitDate;
+  const dataAnchor = anchor;   // Beginn der lückenlosen Daten (für Abdeckung und Anpassungen)
+  if (p.fitDate && p.fitDate > anchor && p.fitDate <= today) anchor = p.fitDate;   // korrigierter Startwert gilt ab diesem Tag (Wert zu Tagesbeginn)
   const by = {};
   valid.forEach(a => { by[a.date] = (by[a.date] || 0) + (+a.tss || 0); });
   let ctl = +p.ctl || 0, atl = +p.atl || 0; const series = [];
@@ -1208,7 +1209,7 @@ function history(st, acts, today) {
     ctl += (t - ctl) / 42; atl += (t - atl) / 7;
     series.push({ date: d, tss: t, ctl, atl, tsb: ctl - atl });
   }
-  return { ctl, atl, series, fromActs: true, anchor, coverDays: diffDays(anchor, today) };
+  return { ctl, atl, series, fromActs: true, anchor: dataAnchor, seedDate: anchor > dataAnchor ? anchor : null, coverDays: diffDays(dataAnchor, today) };
 }
 /* Umfang der letzten vertragenen Belastungswoche: höchster Wochenumfang der drei abgeschlossenen Kalenderwochen
    (Rad bzw. Lauf, ohne Renntage). Entlastungswochen liegen darunter und zählen so automatisch nicht als Bezug. */
@@ -1985,7 +1986,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 b';
+const APP_VERSION = '9.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2267,7 +2268,7 @@ function viewWeek() {
       <div class="lbl">Rad ${H(t.bike)} · Lauf ${H(t.run)} · Kraft ${H(t.kraft)}</div></div>
     <div class="fig1"><div class="num">${H(t.free)}</div><div class="lbl">von ${H(t.avail)} h Zeitfenstern bleiben frei</div></div>
     <div class="fig1"><div class="num">${t.tss}</div><div class="lbl">TSS (geschätzt)</div></div>
-    <div class="fig1"><div class="num">${fit ? Math.round(fit.ctl) + ' / ' + (fit.tsb > 0 ? '+' : '') + Math.round(fit.tsb) : '–'}</div><div class="lbl">Fitness / Form am Sonntag (Prognose)</div></div>
+    <div class="fig1"><div class="num">${fit ? Math.round(fit.ctl) + ' / ' + (fit.tsb > 0 ? '+' : '') + Math.round(fit.tsb) : '–'}</div><div class="lbl">Fitness / Form Ende Sonntag (Prognose)</div>${w.start <= today && today <= end && PLAN.hist ? (() => { const tb = Math.round(PLAN.hist.ctl - PLAN.hist.atl); return `<div class="lbl">heute ${Math.round(PLAN.hist.ctl)} / ${tb > 0 ? '+' : ''}${tb}</div>`; })() : ''}</div>
   </div>
   <div class="why ph-${ph.c}"><strong>Warum diese Woche so aussieht</strong><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
     ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</div>
@@ -2466,14 +2467,36 @@ function fGoals() {
   </div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="addgoal">Ziel hinzufügen</button></div></div></section>`;
 }
 const num = (k, lbl, v, extra) => `<label class="f">${lbl}<input type="number" inputmode="decimal" data-k="${k}" value="${esc(v)}" ${extra || ''}></label>`;
+function profFitFigs(h) {
+  const tsb = Math.round(h.ctl - h.atl);
+  return `<div class="fig1"><div class="num">${Math.round(h.ctl)}</div><div class="lbl">Fitness (CTL) heute</div></div>
+    <div class="fig1"><div class="num">${Math.round(h.atl)}</div><div class="lbl">Ermüdung (ATL) heute</div></div>
+    <div class="fig1"><div class="num">${tsb > 0 ? '+' : ''}${tsb}</div><div class="lbl">Form (TSB) heute</div></div>`;
+}
 function fProfile() {
-  const p = S.profile;
+  const p = S.profile, h = PLAN && PLAN.hist, calc = !!(S.setupDone && h && h.fromActs);
+  const fit = calc ? `<h3 style="font-size:24px;margin:18px 0 6px">Fitness, Ermüdung, Form</h3>
+  <div class="figs" id="proffit">${profFitFigs(h)}</div>
+  <p class="note">Berechnet aus deinen Aktivitäten (lückenlos seit ${dfmt(h.anchor)}${h.seedDate ? ', Startwert korrigiert am ' + dfmt(h.seedDate) : ''}) – deshalb hier nicht einstellbar. Die Wochenansicht zeigt zusätzlich die Prognose für das Wochenende, den Verlauf siehst du unter <a href="#analyse">Coach &amp; Analyse</a>.</p>
+  <details class="alts"><summary>Startwert korrigieren</summary>
+    <p class="note">Nur nötig, wenn ältere Trainings fehlen und die Werte deshalb zu niedrig sind – z. B. die heutigen Werte aus intervals.icu oder TrainingPeaks übernehmen. Sie gelten ab heute, danach rechnet die App mit deinen Aktivitäten weiter.</p>
+    <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', Math.round(h.ctl))}${num('profile.atl', 'Ermüdung heute (ATL)', Math.round(h.atl))}</div></details>`
+    : `<h3 style="font-size:24px;margin:18px 0 6px">Fitness &amp; Ermüdung (Startwerte)</h3>
+  <p class="note">Solange keine Aktivitäten der letzten Tage vorliegen, rechnet die App mit diesen Startwerten – z. B. aus intervals.icu oder TrainingPeaks. Sobald du lückenlos Aktivitäten hochlädst, berechnet sie Fitness, Ermüdung und Form selbst.${S.setupDone ? '' : ' Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
+  <div class="grid">${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}</div>`;
   return `<section><h2>Leistung &amp; Fitness</h2>
-  <p class="note">Fitness (CTL) und Ermüdung (ATL) als Startwerte für die Prognose, z. B. aus JOIN oder TrainingPeaks. ${S.setupDone ? '' : 'Die Felder enthalten Beispielwerte – bitte durch deine eigenen ersetzen.'}</p>
   <div class="grid">${num('profile.ftp', 'FTP (W)', p.ftp)}${num('profile.hrMax', 'HF max', p.hrMax)}${num('profile.lthr', 'Schwellen-HF', p.lthr)}
   <label class="f">Laufschwelle (min/km)<input data-k="profile.runThreshold" value="${esc(p.runThreshold)}" placeholder="4:20"></label>
-  ${num('profile.weight', 'Gewicht (kg)', p.weight)}${num('profile.ctl', 'Fitness heute (CTL)', p.ctl)}${num('profile.atl', 'Ermüdung heute (ATL)', p.atl)}
-  ${num('profile.currentHours', 'Aktuell Stunden/Woche', p.currentHours, 'step="0.5"')}${num('profile.maxWeekHours', 'Höchstens Stunden/Woche', p.maxWeekHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div></section>`;
+  ${num('profile.weight', 'Gewicht (kg)', p.weight)}</div>
+  ${fit}
+  <h3 style="font-size:24px;margin:18px 0 6px">Trainingsstand &amp; Belastbarkeit</h3>
+  <div class="grid">${num('profile.currentHours', 'Gut vertragener Umfang (h/Woche)', p.currentHours, 'step="0.5"')}${num('profile.rampMax', 'Max. CTL-Anstieg/Woche', p.rampMax)}</div>
+  <p class="note">Umfang: was du zuletzt in einer Belastungswoche gut vertragen hast – davon aus steigert die App. Nach drei Wochen mit Aktivitäten passt sie den Wert selbst an. CTL-Anstieg: wie schnell die Belastung von Woche zu Woche steigen darf. Wie viel Zeit du höchstens hast, steht unter <a href="#verfuegbarkeit">Verfügbarkeit</a>.</p></section>`;
+}
+function fVolCap() {
+  return `<section><h2>Wochenumfang</h2>
+  <div class="grid">${num('profile.maxWeekHours', 'Höchstens Stunden/Woche', S.profile.maxWeekHours, 'step="0.5"')}</div>
+  <p class="note">Obergrenze für alle Wochen, auch wenn deine Zeitfenster mehr hergeben würden.</p></section>`;
 }
 function fWeek(base, arr, title, intro) {
   base = base || 'days'; arr = arr || S.days;
@@ -2529,7 +2552,7 @@ function fRunStrength() {
 }
 const STEPS = ['Saisonziele', 'Leistung', 'Woche', 'Laufen & Kraft'];
 function viewSetup() {
-  const f = [fGoals, fProfile, () => fWeek() + fBikePrefs(), fRunStrength][step]();
+  const f = [fGoals, fProfile, () => fWeek() + fVolCap() + fBikePrefs(), fRunStrength][step]();
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Einrichtung</h1>
   <p class="mut">Ein paar Fragen, dann rechnet die App deine Saison. Alles lässt sich später ändern: Ziele unter „Saison“, Leistungswerte unter „Athletisches Profil“, Zeiten unter „Verfügbarkeit“.</p>
   <div class="steps">${STEPS.map((n, i) => `<span class="${i === step ? 'on' : ''}">${i + 1}. ${n}</span>`).join('')}</div>${f}
@@ -2643,7 +2666,7 @@ function viewSettings() {
   <nav class="subnav" aria-label="Woche wählen">${tabs.map(([k, n]) => `<a href="#verfuegbarkeit" data-act="avtab" data-t="${k}" aria-current="${availTab === k ? 'page' : 'false'}">${n}${k !== 'std' && S.weekAvail && S.weekAvail[W[k]] ? ' ✓' : ''}</a>`).join('')}</nav>
   ${availTab === 'std' ? fWeek() + fBikePrefs() : wk(W[availTab], availTab)}
   <h2 style="margin-top:26px">Allgemein</h2>
-  ${fRunStrength()}${appSection()}
+  ${fVolCap()}${fRunStrength()}${appSection()}
   <section><h2>Daten</h2><div class="row"><button class="btn" data-act="export">Einstellungen exportieren (.json)</button><button class="btn" data-act="reset">Alles zurücksetzen</button></div>
   <p class="note" id="resetNote"></p></section></div>`;
 }
@@ -3429,7 +3452,13 @@ function applyInput(el) {
   if (typeof old === 'number' || el.type === 'number') v = v === '' ? 0 : +v;
   if (old === v) return false;
   const cmM = k.match(/^(.+)\.(\d+)\.commute$/); if (cmM && v) { const dd = baseArr(cmM[1])[+cmM[2]]; if (dd && !dd.cm) dd.cm = cmDefault(); }
-  setPath(k, v); if (k === 'profile.ctl' || k === 'profile.atl') S.profile.fitDate = today; save();
+  if (k === 'profile.ctl' || k === 'profile.atl') {
+    const h = PLAN && PLAN.hist;
+    if (S.profile.fitDate !== today && h && h.fromActs) { S.profile.ctl = Math.round(h.ctl); S.profile.atl = Math.round(h.atl); }
+    S.profile.fitDate = today;
+  }
+  setPath(k, v); save();
+  if (k === 'profile.ctl' || k === 'profile.atl') { const pf = $('#proffit'); if (pf && PLAN && PLAN.hist) pf.innerHTML = profFitFigs(PLAN.hist); }
   const an = $('#avneed'); if (an && an.dataset.ws) an.outerHTML = needHtml(an.dataset.ws, an.dataset.n);
   return true;
 }
