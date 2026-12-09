@@ -427,12 +427,12 @@ const LIB = {
   night:  { cat: 'Ultra & Ausdauer', grp: 'long', lvl: 'Praxis', use: 'Spezifisch, 1–2× vor dem Rennen', how: 'Abends losfahren, bekannte Strecke, Rückweg planen. Licht, Rücklicht, Warnweste, warme Schicht. Danach Erholungstag einplanen.', dflt: 300 },
   lit:    { cat: 'Grundlage & Erholung', grp: 'easy', lvl: 'Studie (übertragen)', use: 'ganzjährig', how: 'Du kannst dich unterhalten. Wenn der Puls steigt, Watt runter.', dflt: 75 },
   recov:  { cat: 'Grundlage & Erholung', grp: 'easy', lvl: 'Praxis', use: 'vor harten Tagen', how: 'Nur kurbeln, keine Watt jagen.', dflt: 40 },
-  ftp:    { cat: 'Leistungstests Rad', grp: 'test', lvl: 'Studie', use: 'alle 6–8 Wochen, ausgeruht', how: 'Unser Protokoll: kurzes Aufwärmen ohne lange Schwellenblöcke, ERG nur im Aufwärmen. 20 min frei fahren: Minute 1–2 etwas unter Zielleistung, dann gleichmäßig, ab Minute 16 prüfen, die letzten 2 min alles. FTP = 95 % der 20-min-Leistung. Tagesform, Schlaf und Essen wie vor einem Rennen.', dflt: 57,
+  ftp:    { cat: 'Leistungstests Rad', grp: 'test', lvl: 'Studie', use: 'alle 6–8 Wochen, ausgeruht', how: 'Protokoll: kurzes Aufwärmen ohne lange Schwellenblöcke, ERG nur im Aufwärmen. 20 min frei fahren: Minute 1–2 etwas unter Zielleistung, dann gleichmäßig, ab Minute 16 prüfen, die letzten 2 min alles. FTP = 95 % der 20-min-Leistung. Tagesform, Schlaf und Essen wie vor einem Rennen.', dflt: 57,
     eval: 'ftp', out: 'FTP' },
   cp:     { cat: 'Leistungstests Rad', grp: 'test', lvl: 'Studie', use: '2–3× pro Saison, ausgeruht', how: 'Reihenfolge 12 → 7 → 3 min, jede Anstrengung so gleichmäßig wie möglich und maximal; zwischen den Versuchen 30 min Pause. Das W′ ist danach nur grob – für ein genaues W′ die Versuche auf getrennte Tage legen. Gleiche Strecke oder Rolle wie beim nächsten Test. Ausgewertet wird die Durchschnittsleistung je Versuch.', dflt: 115, eval: 'cp', out: 'CP, W′' },
   ramp:   { cat: 'Leistungstests Rad', grp: 'test', lvl: 'Praxis', use: 'optional, z. B. vor einem VO2max-Block', how: 'Im ERG-Modus fahren, Trittfrequenz halten, bis du die Vorgabe nicht mehr schaffst. Ergebnis: Leistung der letzten vollständig gefahrenen Minute (MAP).', dflt: 40, eval: 'ramp', out: 'MAP' },
   durTT:  { cat: 'Leistungstests Rad', grp: 'long', lvl: 'Studie', use: 'Grundlage und spezifische Phase, ausgeruht', how: 'Vorbelastung so lange fahren, bis ~1.000 kJ auf dem Radcomputer stehen, dabei normal verpflegen. Dann 5 und 20 min maximal. Vergleich: derselbe 5/20-min-Test frisch an einem anderen Tag.', dflt: 140, eval: 'durTT', out: 'Leistungsabfall %' },
-  durHR:  { cat: 'Leistungstests Rad', grp: 'long', lvl: 'Praxis', use: 'alle 6–8 Wochen in der Grundlage', how: 'Unser Protokoll aus dem April: 100 min konstant 65–70 % FTP, Verpflegung wie im Rennen. ERG aus = Durability-Fokus, ERG an = sauberer Fettstoffwechsel-Vergleich; nur gleiche Variante vergleichen. FIT-Datei hochladen – die App zeigt die Entkopplung.', dflt: 130, eval: 'durHR', out: 'Entkopplung %' },
+  durHR:  { cat: 'Leistungstests Rad', grp: 'long', lvl: 'Praxis', use: 'alle 6–8 Wochen in der Grundlage', how: 'Protokoll: 100 min konstant 65–70 % FTP, Verpflegung wie im Rennen. ERG aus = Durability-Fokus, ERG an = sauberer Fettstoffwechsel-Vergleich; nur gleiche Variante vergleichen. FIT-Datei hochladen – die App zeigt die Entkopplung.', dflt: 130, eval: 'durHR', out: 'Entkopplung %' },
   taperK: { cat: 'Taper & Rennen', grp: 'taper', lvl: 'Studie', use: 'Taper', how: 'Kurz, aber mit Rennintensität.', dflt: 60 },
   opener: { cat: 'Taper & Rennen', grp: 'taper', lvl: 'Praxis', use: '1–2 Tage vor dem Rennen', how: 'Kurz die Beine wecken, danach nichts mehr.', dflt: 45 }
 };
@@ -1749,7 +1749,7 @@ function analyze(buf, prof) {
   const f = parseFit(buf);
   const s = f.ses[0] || {};
   const recs = f.rec.filter(r => r.t != null);
-  if (f.ftype === 5) throw new Error('Das ist eine Workout-Datei (der Plan für das Gerät), keine aufgezeichnete Fahrt. Lade die Aktivität vom COROS, aus MyWhoosh oder Strava hoch – oder hake die Einheit über „Als erledigt markieren“ ab.');
+  if (f.ftype === 5) throw new Error('Das ist eine Workout-Datei (der Plan für das Gerät), keine aufgezeichnete Fahrt. Lade die aufgezeichnete Aktivität von deinem Gerät oder aus deiner Trainings-App hoch – oder hake die Einheit über „Als erledigt markieren“ ab.');
   if (f.ftype === 6) throw new Error('Das ist eine Streckendatei (Route), keine aufgezeichnete Aktivität.');
   if (!recs.length && !s[2]) throw new Error('Keine Aufzeichnung gefunden');
   const start = (s[2] != null ? s[2] : recs[0].t) + FIT_EPOCH;
@@ -2087,7 +2087,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 o';
+const APP_VERSION = '9.12.2026 p';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2543,7 +2543,7 @@ function planRulesHtml() {
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
-    <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) wie in TrainingPeaks, aus TSS.</li>
+    <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
   </ol>`;
 }
 /* Beschriftung der Saisonziele: neben der Flagge, ohne Überlappung – passt ein Name nicht in die erste Zeile, kommt er in eine zweite darüber, notfalls gekürzt */
@@ -2608,12 +2608,9 @@ function drawProfile() {
 /* ---------- Ziele & Zeiten (Formulare) ---------- */
 function fGoals() {
   const list = (S.goals || []).slice().sort((a, b) => a.start < b.start ? -1 : 1);
-  const has = n => (S.goals || []).some(g => g.name === n);
-  const sugg = [['Race Across Germany Nord/Süd', '2027-07-23', '2027-07-25', 'rad', 1100, 'A'], ['Alb-Packa', '2027-05-07', '2027-05-08', 'gravel', '', 'B']].filter(x => !has(x[0]));
   return `<section><h2>Deine Saisonziele</h2>
   <p class="note">A = Hauptziel mit 2 Wochen Taper. B = wichtiges Rennen mit kurzer Entlastung davor. C = Trainingsrennen, wird wie eine lange Ausfahrt eingeplant. Lauf-Ziele mit Sportart „Lauf“.</p>
   ${list.map(g => `<div class="goal"><div class="prio ${esc(g.prio)}">${esc(g.prio)}</div><div><strong>${esc(g.name)}</strong><div class="small mut">${dfmt(g.start)}${g.end && g.end !== g.start ? ' – ' + dfmt(g.end) : ''} ${E.pD(g.start).getFullYear()} · ${SPORT[g.sport] || ''}${g.km ? ' · ' + (+g.km) + ' km' : ''}</div></div><button class="btn sm" data-act="delgoal" data-id="${esc(g.id)}">Entfernen</button></div>`).join('') || '<p class="mut">Noch keine Ziele eingetragen.</p>'}
-  ${sugg.length && isOwner ? `<p class="note">Vorschläge aus deinen bisherigen Angaben (bitte Daten prüfen):</p><div class="row">${sugg.map((x, i) => `<button class="btn sm" data-act="sugg" data-i="${i}">+ ${esc(x[0])}</button>`).join('')}</div>` : ''}
   ${goalForm || !list.length ? `<div class="card" style="margin-top:12px"><div class="grid">
     <label class="f">Name<input id="gN" autocomplete="off" placeholder="z. B. Peaks & Plains"></label>
     <label class="f">Start<input id="gS" type="date"></label>
@@ -2951,7 +2948,7 @@ async function icuMigrate() {
 function icuSection() {
   const on = icuOn();
   return `<section id="icu"><h2>intervals.icu</h2>
-  <p class="small">Die App schickt die Einheiten der nächsten ${ICU_DAYS} Tage in deinen intervals.icu-Kalender – von dort landen sie auf COROS (Handy, Pace Pro, Dura) und in MyWhoosh. Erledigte Aktivitäten holt sie von dort zurück, wertet sie aus und hakt sie im Plan ab. Rad auf der Rolle mit festen Wattwerten, draußen mit Bereichen.</p>
+  <p class="small">Die App schickt die Einheiten der nächsten ${ICU_DAYS} Tage in deinen intervals.icu-Kalender – von dort gehen sie an die Geräte und Apps, die du in intervals.icu verbunden hast. Erledigte Aktivitäten holt sie von dort zurück, wertet sie aus und hakt sie im Plan ab. Rad auf der Rolle mit festen Wattwerten, draußen mit Bereichen.</p>
   <div class="grid"><label class="f">Athleten-ID<input id="icuAth" value="${esc(ICU.athlete || '')}" placeholder="i123456" autocomplete="off"></label>
   <label class="f">API-Schlüssel<input id="icuKey" type="password" value="${ICU.key ? '••••••••' : ''}" placeholder="aus intervals.icu" autocomplete="off"></label></div>
   <p class="note">Beides steht in intervals.icu unter Einstellungen → Entwicklereinstellungen. Der Schlüssel bleibt nur auf diesem Gerät und wird nicht mit Google Drive abgeglichen – auf jedem Gerät einmal eintragen.</p>
@@ -3789,11 +3786,6 @@ document.addEventListener('click', e => {
     if (!n || !s) { toast('Bitte Name und Startdatum angeben.'); return; }
     const snap = JSON.stringify(S), pr = $('#gP').value; goalForm = false;
     S.goals.push({ id: 'g' + Date.now().toString(36), name: n, start: s, end: en < s ? s : en, sport: $('#gT').value, km: $('#gK').value, prio: pr }); route(true); settingChanged(`Saisonziele: „${n}“ (${pr}, ${dfmt(s)}) hinzugefügt`, snap);
-  }
-  else if (a === 'sugg') {
-    const has = n => S.goals.some(g => g.name === n);
-    const list = [['Race Across Germany Nord/Süd', '2027-07-23', '2027-07-25', 'rad', 1100, 'A'], ['Alb-Packa', '2027-05-07', '2027-05-08', 'gravel', '', 'B']].filter(x => !has(x[0]));
-    const x = list[+b.dataset.i]; if (x) { const snap = JSON.stringify(S); S.goals.push({ id: 'g' + Date.now().toString(36), name: x[0], start: x[1], end: x[2], sport: x[3], km: x[4], prio: x[5] }); route(true); settingChanged(`Saisonziele: „${x[0]}“ hinzugefügt`, snap); }
   }
   else if (a === 'goalform') { goalForm = b.dataset.v === '1'; route(true); if (goalForm) setTimeout(() => { const n = $('#gN'); if (n) n.focus(); }, 0); }
   else if (a === 'delgoal') { const snap = JSON.stringify(S), g = S.goals.find(x => x.id === b.dataset.id); S.goals = S.goals.filter(x => x.id !== b.dataset.id); route(true); settingChanged(`Saisonziele: „${g ? g.name : ''}“ entfernt`, snap); }
