@@ -1507,18 +1507,40 @@ function runSubOk(weeks, date, id) {
   const others = { sessions: d.sessions.filter(s => s.sport !== 'lauf') };
   return !hardDay(others) && !hardDay(days[i - 1]) && !hardDay(days[i + 1]);
 }
+/* Lockere Radeinheit statt lockerem Lauf (z. B. bei schlechtem Wetter). Dauer so, dass die geplante Belastung (TSS) gleich bleibt,
+   höchstens so lang wie das Zeitfenster; an Krafttagen höchstens 60 min (Regel Kraft + kurze lockere Einheit). Nur lockere Läufe –
+   gleiche Intensität, gleiche Belastung, deshalb ändert sich am übrigen Plan nichts. */
+const easyRunSess = q => q.sport === 'lauf' && (q.type === 'easy' || q.type === 'strides') && !(RUN[q.type] && RUN[q.type].hard);
+function bikeForRun(id, o, d) {
+  if (!BIKE[id] || !LIB[id] || LIB[id].grp !== 'easy' || BIKE[id].zone !== 'Z2' || !o) return null;   // Grundlage (Z2) entspricht einem lockeren Lauf; Kurbeln (Z1) wäre für gleiche Belastung viel zu lang
+  const need = needMin(id), ss = (d && d.sessions) || [], sl = d && (d.slots || []).find(q => q.id === o.slotId);
+  let cap = sl && +sl.max ? sl.max - ss.filter(q => q !== o && q.slotId === o.slotId && q.sport !== 'event').reduce((a, q) => a + (+q.min || 0), 0) : Math.round(o.min * 1.5);
+  if (ss.some(q => q.sport === 'kraft')) cap = Math.min(cap, 60);
+  const tss = m => bikeTSS(BIKE[id].build(m).filter(x => x[0] > 0));
+  let m = Math.max(need, Math.min(o.min, cap));
+  while (m + 5 <= cap && tss(m) < (+o.tss || 0)) m += 5;
+  return m >= need && m <= cap ? { min: m, tss: tss(m), where: sl && sl.where === 'draussen' ? 'draussen' : 'rolle' } : null;
+}
+const subVal = v => { const p = String(v || '').split(':'); return { id: p[0], from: p[1] || '' }; };
 function applySubs(weeks, st) {
   const subs = st.subs || {}, tp = paceSec(st.profile.runThreshold) || 300;
   const days = weeks.flatMap(wp => wp.days);
   days.forEach((d, i) => {
-    const id = subs[d.date]; if (!id || !RUN[id] || !RUN[id].hard) return;
+    const id = subVal(subs[d.date]).id; if (!id || !RUN[id] || !RUN[id].hard) return;
     if (!runSubOk(weeks, d.date, id)) return;                      // Wochenregeln gehen vor – Abstand zu harten Tagen nicht unterschreiten
     const j = d.sessions.findIndex(s => s.sport === 'lauf' && (s.type === 'easy' || s.type === 'strides')); if (j < 0) return;
     const o = d.sessions[j]; const n = mkRun(id, o.min, tp, { where: o.where, tz: o.tz, slotId: o.slotId });
     Object.assign(n, { id: o.id, date: o.date, subFrom: o.title, subFromType: o.type }); d.sessions[j] = n;
   });
   weeks.forEach(wp => wp.days.forEach(d => {
-    const id = subs[d.date]; if (!id || !BIKE[id] || !LIB[id]) return;
+    const { id, from } = subVal(subs[d.date]); if (!id || !BIKE[id] || !LIB[id]) return;
+    if (from === 'lauf') {                                          // Rad statt Lauf
+      const j = d.sessions.findIndex(easyRunSess); if (j < 0) return;
+      const o = d.sessions[j], b = bikeForRun(id, o, d); if (!b) return;
+      const n = mkBike(id, b.min, null, { where: b.where });
+      Object.assign(n, { id: o.id, date: o.date, tz: o.tz, slotId: o.slotId, subFrom: o.title, subFromType: o.type, subFromSport: 'lauf' });
+      d.sessions[j] = n; return;
+    }
     const i = d.sessions.findIndex(s => s.sport === 'rad' && s.type !== 'pendel' && libGroup(s.type) === LIB[id].grp);
     if (i < 0) return;
     const o = d.sessions[i]; if (o.type === id || o.min < needMin(id)) return;   // Slot zu kurz: Plan bleibt, wie er ist
@@ -1629,7 +1651,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2087,7 +2109,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '9.12.2026 p';
+const APP_VERSION = '10.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2401,12 +2423,12 @@ function openSession(id) {
     ${doneBox(s)}
     ${profSvg(s, 'bigprof')}${body}
     ${s.weekKey ? `<p class="keybox"><strong>★ Schlüsseleinheit der Woche.</strong> ${esc(s.weekKeyWhy)} Wenn die Woche eng wird: diese Einheit zuerst schützen.</p>` : ''}
-    ${s.subFrom ? `<p class="keybox small">Aus der Bibliothek gewählt statt „${esc(s.subFrom)}“. <button class="btn sm" data-act="subclr" data-date="${s.date}">Original wiederherstellen</button></p>` : ''}
+    ${s.subFrom ? `<p class="keybox small">${s.subFromSport === 'lauf' ? 'Rad statt Lauf – gleiche Belastung wie' : 'Aus der Bibliothek gewählt statt'} „${esc(s.subFrom)}“. <button class="btn sm" data-act="subclr" data-date="${s.date}">Original wiederherstellen</button></p>` : ''}
     <p><strong>Warum:</strong> ${esc(s.why)}</p>${food}${ref}
     ${s.alt && s.date >= today ? `<p class="keybox"><strong>Vorschlag statt Anhängen:</strong> Mit dem Rad pendeln und ${esc(s.alt.key)} auf dem Heimweg fahren. Der Hinweg (ganz locker) bringt den Umfang, das Weiterfahren entfällt: ${H(s.alt.min)} h statt ${H(s.alt.now)} h an diesem Tag. Nachteil: Intervalle im Straßenverkehr lassen sich schlechter genau fahren als auf der Rolle – bei Dunkelheit, Glätte oder einer Strecke mit vielen Ampeln lieber so lassen. <button class="btn sm" data-act="exset" data-date="${s.date}" data-k="qHeim">Übernehmen</button></p>` : ''}
     ${s.fixedT ? `<div class="row"><button class="btn" data-act="tdel" data-id="${esc(s.termin)}" data-date="${s.date}">Termin entfernen</button></div>` : ''}
     <div class="row">${s.sport === 'rad' && (!s.fixedT || s.lib) ? `<button class="btn pri" data-act="zip1" data-sid="${esc(s.id)}">.zwo herunterladen (.zip)</button>` : ''}${s.sport !== 'event' ? `<button class="btn" data-act="copy" data-sid="${esc(s.id)}">Struktur kopieren</button>` : ''}${s.date >= today && s.sport !== 'event' ? `<button class="btn" data-act="dayadj" data-date="${s.date}">Tag anpassen</button>` : ''}</div>
-    ${s.sport === 'rad' && s.date >= today && !s.fixedT ? altList(s) : ''}`;
+    ${s.sport === 'rad' && s.date >= today && !s.fixedT ? altList(s) : ''}${s.sport === 'lauf' && s.date >= today && !s.matched && E.easyRunSess(s) ? bikeForRunList(s) : ''}`;
   $('#dlg').classList.add('open');
 }
 /* ---------- Erledigt ---------- */
@@ -2543,6 +2565,7 @@ function planRulesHtml() {
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
+    <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster, an Krafttagen höchstens 60 min). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
   </ol>`;
 }
@@ -3412,8 +3435,10 @@ function upcomingCompatible(id) {
   if (!PLAN) return out;
   for (const wp of PLAN.weeks.slice(curWeekIndex(), curWeekIndex() + 4)) for (const d of wp.days) {
     if (d.date < today) continue;
-    const s = d.sessions.find(x => x.sport === 'rad' && x.type !== 'pendel' && E.libGroup(x.subFromType || x.type) === grp);
-    if (s && s.min >= E.needMin(id)) out.push({ d, s });
+    const s = d.sessions.find(x => x.sport === 'rad' && x.type !== 'pendel' && !x.subFromSport && E.libGroup(x.subFromType || x.type) === grp);
+    if (s && s.min >= E.needMin(id)) { out.push({ d, s }); continue; }
+    const r = grp === 'easy' && d.sessions.find(E.easyRunSess), b = r && E.bikeForRun(id, r, d);
+    if (b) out.push({ d, s: r, run: true, b });
   }
   return out;
 }
@@ -3434,9 +3459,17 @@ function libPlanDialog(id) {
   const GN = { q: 'Schlüsseleinheit', long: 'lange Ausfahrt', easy: 'lockere Einheit', test: 'Test', taper: 'Taper-Einheit' };
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag">Einplanen</span><button class="btn sm" data-act="close">Schließen</button></div>
   <h2 id="dlgT">${esc(E.BIKE[id].t)}</h2>
-  <p class="mut">Ersetzt eine geplante ${GN[L.grp] || 'Einheit'}. So bleibt der Wochenaufbau gleich: harte Tage bleiben hart, lockere locker. Braucht mindestens ${E.needMin(id)} min – kürzere Termine werden nicht angeboten.</p>
-  ${list.length ? `<div class="pick">${list.map(x => `<button class="btn" data-act="subset" data-date="${x.d.date}" data-id="${id}"><span>${E.DOW[x.d.d]} ${dfmt(x.d.date)}</span><span class="mut">${esc(x.s.title)} · ${H(x.s.min)} h</span></button>`).join('')}</div>` : `<p>In den nächsten vier Wochen ist keine ${GN[L.grp] || 'passende Einheit'} geplant, die sich ersetzen ließe.</p>`}`;
+  <p class="mut">Ersetzt eine geplante ${GN[L.grp] || 'Einheit'}${L.grp === 'easy' ? ' oder einen lockeren Lauf (dann mit gleicher Belastung wie der Lauf)' : ''}. So bleibt der Wochenaufbau gleich: harte Tage bleiben hart, lockere locker. Braucht mindestens ${E.needMin(id)} min – kürzere Termine werden nicht angeboten.</p>
+  ${list.length ? `<div class="pick">${list.map(x => x.run ? `<button class="btn" data-act="subset" data-date="${x.d.date}" data-id="${id}:lauf"><span>${E.DOW[x.d.d]} ${dfmt(x.d.date)}</span><span class="mut">statt ${esc(x.s.title)} (${H(x.s.min)} h) · Rad ${H(x.b.min)} h, gleiche Belastung</span></button>` : `<button class="btn" data-act="subset" data-date="${x.d.date}" data-id="${id}"><span>${E.DOW[x.d.d]} ${dfmt(x.d.date)}</span><span class="mut">${esc(x.s.title)} · ${H(x.s.min)} h</span></button>`).join('')}</div>` : `<p>In den nächsten vier Wochen ist keine ${GN[L.grp] || 'passende Einheit'} geplant, die sich ersetzen ließe.</p>`}`;
   $('#dlg').classList.add('open');
+}
+/* Lockerer Lauf → lockere Radeinheit mit gleicher Belastung (z. B. bei schlechtem Wetter); der übrige Plan bleibt unverändert */
+function bikeForRunList(s) {
+  const d = findDay(s.date), ids = Object.keys(E.LIB).filter(k => E.LIB[k].grp === 'easy' && E.BIKE[k]);
+  const opts = ids.map(k => ({ k, b: E.bikeForRun(k, s, d) })).filter(x => x.b);
+  if (!opts.length) return '';
+  return `<details class="alts"${s.date === today ? ' open' : ''}><summary>Statt Laufen locker Rad fahren</summary><p class="small mut">Gleiche Intensität und gleiche Belastung (TSS) wie der Lauf – der übrige Plan bleibt, wie er ist.</p>
+    <div class="pick">${opts.map(x => `<button class="btn sm" data-act="subset" data-date="${s.date}" data-id="${x.k}:lauf"><span>${esc(E.BIKE[x.k].t)}</span><span class="mut">${H(x.b.min)} h · ${x.b.tss} TSS · ${x.b.where === 'rolle' ? 'Rolle' : 'draußen'}</span></button>`).join('')}</div></details>`;
 }
 function altList(s) {
   const t = s.subFromType || s.type, g = E.libGroup(t);
@@ -3840,7 +3873,7 @@ document.addEventListener('click', e => {
     S.termine = (S.termine || []).concat([{ id: 't' + Date.now().toString(36), date: d, kind: 'test', sport: b.dataset.s, title: T.t, min: T.min, int: 'hart', lib: id }]); save(); closeDlg(); toast('Test eingetragen, Plan angepasst'); }
   else if (a === 'libzwo') { const s = E.libPreview(b.dataset.id); s.date = 'Bibliothek'; const n = E.safeName(s.title).replace(/×/g, 'x') + '.zwo'; download(n.replace(/\.zwo$/, '.zip'), E.zip([{ name: n, data: E.toZwo(s) }])); }
   else if (a === 'libjump') { e.preventDefault(); const el = document.getElementById('lib-' + b.dataset.c.replace(/\W+/g, '')); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
-  else if (a === 'subset') { setSub(b.dataset.date, b.dataset.id); closeDlg(); route(true); toast('Eingeplant: ' + (E.BIKE[b.dataset.id] || E.RUN[b.dataset.id]).t); }
+  else if (a === 'subset') { setSub(b.dataset.date, b.dataset.id); closeDlg(); route(true); const sid = E.subVal(b.dataset.id).id; toast('Eingeplant: ' + (E.BIKE[sid] || E.RUN[sid]).t + (b.dataset.id.endsWith(':lauf') ? ' statt Lauf' : '')); }
   else if (a === 'subclr') { setSub(b.dataset.date, null); closeDlg(); route(true); toast('Original wiederhergestellt'); }
   else if (a === 'ci') { setCheckin(b.dataset.k, +b.dataset.v); route(true); }
   else if (a === 'ask') askCoach(b.dataset.q);
