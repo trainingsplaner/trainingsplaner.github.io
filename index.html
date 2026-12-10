@@ -1508,14 +1508,13 @@ function runSubOk(weeks, date, id) {
   return !hardDay(others) && !hardDay(days[i - 1]) && !hardDay(days[i + 1]);
 }
 /* Lockere Radeinheit statt lockerem Lauf (z. B. bei schlechtem Wetter). Dauer so, dass die geplante Belastung (TSS) gleich bleibt,
-   höchstens so lang wie das Zeitfenster; an Krafttagen höchstens 60 min (Regel Kraft + kurze lockere Einheit). Nur lockere Läufe –
+   höchstens so lang wie das Zeitfenster. Auch an Krafttagen: Tauschen ist deine Entscheidung, eine lockere Grundlagenfahrt verträgt sich mit Kraft. Nur lockere Läufe –
    gleiche Intensität, gleiche Belastung, deshalb ändert sich am übrigen Plan nichts. */
 const easyRunSess = q => q.sport === 'lauf' && (q.type === 'easy' || q.type === 'strides') && !(RUN[q.type] && RUN[q.type].hard);
 function bikeForRun(id, o, d) {
   if (!BIKE[id] || !LIB[id] || LIB[id].grp !== 'easy' || BIKE[id].zone !== 'Z2' || !o) return null;   // Grundlage (Z2) entspricht einem lockeren Lauf; Kurbeln (Z1) wäre für gleiche Belastung viel zu lang
   const need = needMin(id), ss = (d && d.sessions) || [], sl = d && (d.slots || []).find(q => q.id === o.slotId);
   let cap = sl && +sl.max ? sl.max - ss.filter(q => q !== o && q.slotId === o.slotId && q.sport !== 'event').reduce((a, q) => a + (+q.min || 0), 0) : Math.round(o.min * 1.5);
-  if (ss.some(q => q.sport === 'kraft')) cap = Math.min(cap, 60);
   const tss = m => bikeTSS(BIKE[id].build(m).filter(x => x[0] > 0));
   let m = Math.max(need, Math.min(o.min, cap));
   while (m + 5 <= cap && tss(m) < (+o.tss || 0)) m += 5;
@@ -2109,7 +2108,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '10.12.2026 a';
+const APP_VERSION = '10.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2565,7 +2564,7 @@ function planRulesHtml() {
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
     <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
-    <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster, an Krafttagen höchstens 60 min). Der übrige Plan bleibt dabei unverändert.</li>
+    <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
   </ol>`;
 }
