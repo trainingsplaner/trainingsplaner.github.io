@@ -530,11 +530,18 @@ function weekAvailMin(st) {
   return s;
 }
 
-function planStart(today) { const dow = (pD(today).getDay() + 6) % 7; return dow >= 4 ? addD(monday(today), 7) : monday(today); }
+/* Beginn der Planung: Bei der Einrichtung ab Freitag erst die nächste Woche. Läuft der Plan schon (diese Woche wurde bereits geplant
+   oder der Umfangsbezug liegt in einer früheren Woche), bleibt die laufende Woche bis Sonntag im Plan – sonst verschwänden Fr–So. */
+function planStart(today, st) {
+  const ws = monday(today), dow = (pD(today).getDay() + 6) % 7;
+  if (dow < 4) return ws;
+  const p = (st && st.profile) || {}, running = !!(st && st.planLog && st.planLog[ws]) || !!(p.hoursDate && monday(p.hoursDate) < ws);
+  return running ? ws : addD(ws, 7);
+}
 function buildSeason(st, today, opt) {
   opt = opt || {};
   const tf = opt.taperFactor || .6;
-  const start = planStart(today);
+  const start = planStart(today, opt.st);
   const recent = goalsSorted(st, addD(start, -21));                     // Rennen der letzten Wochen: Erholung danach bleibt bestehen
   const goals = recent.filter(g => monday(g.start) >= start || (g.end || g.start) >= today);
   const pastKey = recent.filter(g => g.prio !== 'C' && monday(g.start) < start && !goals.includes(g));
@@ -1189,7 +1196,10 @@ function project(st, weeksPlanned, today, acts) {
   const byDate = {}, byFit = {}, sum = (l, noK) => l.reduce((s, x) => s + (noK && x.sport === 'kraft' ? 0 : +x.tss || 0), 0);
   weeksPlanned.forEach(wp => wp.days.forEach(d => { byDate[d.date] = sum(d.sessions || []); byFit[d.date] = sum(d.sessions || [], true); }));
   const todayActs = (acts || []).filter(a => a.date === today);
-  if (todayActs.length) { byDate[today] = sum(todayActs); byFit[today] = sum(todayActs, true); }
+  if (todayActs.length) {   // heute: Erledigtes plus die noch offenen Einheiten des Tages (sonst fiele z. B. die Schlüsseleinheit am Abend aus der Prognose)
+    const td = weeksPlanned.flatMap(wp => wp.days).find(d => d.date === today), open = td ? td.sessions.filter(s => !s.matched) : [];
+    byDate[today] = sum(todayActs) + sum(open); byFit[today] = sum(todayActs, true) + sum(open, true);
+  }
   const out = [];
   const first = weeksPlanned[0].week.start;
   const last = addD(weeksPlanned[weeksPlanned.length - 1].week.start, 6);
@@ -1379,6 +1389,7 @@ function attachActs(weeks, acts) {
   weeks.forEach(wp => wp.days.forEach(d => {
     d.acts = by[d.date] || [];
     d.acts.forEach(a => {
+      if (a.extra || a.ask) return;                                  // zusätzlich gespeichert oder Entscheidung offen: hakt keine geplante Einheit ab
       const cands = d.sessions.filter(s => s.sport === a.sport && !s.matched);
       if (!cands.length) return;
       const ty = s => s.subFromType ? [s.type, s.subFromType] : [s.type];
@@ -1397,16 +1408,17 @@ function ciState(ci) {
   const has = !!ci.sick || !!ci.pain || v.some(x => x);
   return { has, bad, good: has && !bad && low === 0 && !!ci.legs, sick: !!ci.sick, pain: !!ci.pain, low };
 }
-function runPlan(st, today, acts, hist, tf) {
+function runPlan(st, today, actsAll, hist, tf) {
   SID = 0;
+  const acts = (actsAll || []).filter(planUse);   // was der Plan berücksichtigen darf; angezeigt und gezählt wird alles
   const st2 = JSON.parse(JSON.stringify(st));
   st2.profile.ctl = hist.ctl; st2.profile.atl = hist.atl;
   const rh = hist.coverDays >= 21 ? recentHours(acts, today) : null;
   // Umfangsprogression fest verankert: ab dem Datum, an dem „Aktuell Stunden/Woche“ gesetzt wurde, wächst der Umfang Belastungswoche
   // für Belastungswoche (Grundlage +5 %, Aufbau +3 %). Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche.
   // Wurde die letzte Belastungswoche nicht vertragen (gefahren < 85 % des Ziels), setzt die App beim tatsächlich Gefahrenen neu an.
-  const sopt = { taperFactor: tf };
-  const anc = st.profile.hoursDate, ps = planStart(today);
+  const sopt = { taperFactor: tf, st };
+  const anc = st.profile.hoursDate, ps = planStart(today, st);
   let lastBike = null;
   if (anc && monday(anc) < ps) {
     const prev = buildSeason(st, anc, { taperFactor: tf });
@@ -1448,8 +1460,8 @@ function runPlan(st, today, acts, hist, tf) {
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
   applySubs(weeks, st2);
-  attachActs(weeks, acts);
-  if ((acts || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
+  attachActs(weeks, actsAll);
+  if ((actsAll || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
   const proj = project(st2, weeks, today, acts);
   const byWeek = {};
   proj.series.forEach(p => { byWeek[monday(p.date)] = p; });
@@ -1549,9 +1561,13 @@ function applySubs(weeks, st) {
   }));
 }
 function formOn(plan, date) { const p = plan.proj.series.find(x => x.date === date); return p ? p.tsb : null; }
+/* Zusätzliche Aktivität, bei der du „Plan nicht ändern“ gewählt hast (keepPlan), oder deren Entscheidung noch offen ist (ask):
+   Sie zählt für Fitness, Wochensummen und Auswertung, aber nicht für die Planung. */
+const planUse = a => !!a && !a.keepPlan && !a.ask;
 function planAll(st, today, acts) {
   acts = (acts || []).map(a => normAct(a, st));
-  const hist = history(st, acts, today);
+  const pacts = acts.filter(planUse);
+  const hist = history(st, pacts, today);
   const goalA = goalsSorted(st, today).find(g => g.prio === 'A');
   let best = null;
   const tfs = goalA ? [.4, .5, .6] : [.6];
@@ -1562,7 +1578,15 @@ function planAll(st, today, acts) {
     if (!best || score < best.score) best = { r, score, tf, f };
   }
   const r = best.r;
-  r.hist = hist; r.taper = goalA ? { goal: goalA, factor: best.tf, form: best.f } : null;
+  r.hist = hist;
+  if (pacts.length !== acts.length) {   // Anzeige: Fitness und Prognose mit allen Aktivitäten – der Plan selbst bleibt beim Stand ohne die ausgenommenen
+    const dh = history(st, acts, today);
+    r.hist = dh; r.histPlan = hist;
+    r.proj = project(Object.assign({}, st, { profile: Object.assign({}, r.profileUsed, { ctl: dh.ctl, atl: dh.atl }) }), r.weeks, today, acts);
+    const byWeek = {}; r.proj.series.forEach(p => { byWeek[monday(p.date)] = p; });
+    r.weeks.forEach(wp => { const e = byWeek[wp.week.start]; if (e) wp.endFit = { ctl: e.ctl, atl: e.atl, tsb: e.ctl - e.atl }; });
+  }
+  r.taper = goalA ? { goal: goalA, factor: best.tf, form: best.f } : null;
   r.eftp = eftp(acts, today, st.profile);
   r.cpTrain = cpTrain(acts, today, st.profile);
   r.vo2 = vo2Est(acts, today, st.profile, r.cpTrain);
@@ -1650,7 +1674,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2108,7 +2132,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '10.12.2026 b';
+const APP_VERSION = '11.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2345,6 +2369,7 @@ function route(keep) {
   else if (h === 'bibliothek') app.innerHTML = viewLib();
   else app.innerHTML = viewWeek();
   if (keepTxt != null && $('#chatIn')) $('#chatIn').value = keepTxt;
+  clearTimeout(route.ax); route.ax = setTimeout(() => askNext(), 600);
   if (!keep) window.scrollTo(0, 0);
 }
 
@@ -2374,7 +2399,7 @@ function viewWeek() {
   const fit = wp.endFit;
   const pct = (a) => t.endu + t.kraft ? (a / (t.endu + t.kraft) * 100).toFixed(1) : 0;
   const days = wp.days.map(d => {
-    const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" data-aid="${esc(a.id)}">✓ ${SPN[a.sport] || 'Aktivität'} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}</button>`).join('');
+    const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" data-aid="${esc(a.id)}">${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
     const ses = d.sessions.map(s => `<button class="ses sp-${s.sport}${s.weekKey ? ' wkkey' : ''}${s.matched ? ' isdone' : ''}" data-sid="${esc(s.id)}"><span class="bar"></span><span>${s.weekKey ? '<span class="star">★ Schlüsseleinheit</span> ' : ''}<span class="t">${esc(s.title)}</span>
       <span class="m"> · ${s.sport === 'event' ? 'Saisonziel' : tzText(s, d) + (s.where ? ' · ' + (WHERE[s.where] || '') : '') + (s.tss ? ' · ' + s.tss + ' TSS' : '')}</span>${s.matched ? doneLine(s) : ''}${profSvg(s, 'prof')}</span>
       <span class="d">${s.min ? H(s.min) : ''}</span></button>`).join('');
@@ -2385,6 +2410,7 @@ function viewWeek() {
   return `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
       <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
+  ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
   ${w.start <= today && today <= end ? hintBox() + ciCard() : ''}
   <div class="figs">
     <div class="fig1"><div class="num">${H(t.bike)}<span class="small mut"> h Rad</span></div><div class="lbl">Ziel ${H(t.target)} h Rad · dazu ${H(t.run + t.kraft)} h Sonstiges</div>${t.done != null ? `<div class="lbl">davon erledigt ${H(t.done)} h (mit echter Dauer, Rad + Lauf)</div>` : ''}
@@ -2490,8 +2516,90 @@ function removeAct(id) {
   if (db && COL) db.doc(COL + '/act_' + id).delete().catch(() => { });
   gdSoon();
 }
+/* ---------- Neue Aktivität ohne passende geplante Einheit: selbst entscheiden ----------
+   Passt eine frisch geholte oder hochgeladene Aktivität nicht eindeutig zu einer offenen Einheit des Tages, fragt die App nach:
+   zusätzlich speichern, doch als geplante Einheit abhaken oder nicht übernehmen. Bis dahin (ask) zählt sie für den Plan nicht.
+   Zusätzliche Aktivitäten haken nie eine geplante Einheit ab (extra). Ändert sie den Plan, entscheidest du: anpassen oder nicht (keepPlan). */
+const wasDeleted = st => DELETED.some(id => /^a\d+$/.test(id) && Math.abs(+id.slice(1) - st) <= 120);
+const actName = a => a.name || String(a.file || '').replace(/^intervals\.icu:\s*/, '').replace(/\.(fit|gz)(\.gz)?$/i, '').trim() || SPN[a.sport] || 'Aktivität';
+const openSes = (date, sport) => { const d = PLAN && findDay(date); return d ? d.sessions.filter(s => s.sport === sport && !s.matched && s.sport !== 'event') : []; };
+const hardSes = s => !!(s.key || s.weekKey || s.longRide || (E.LIB[s.type] && ['q', 'test'].includes(E.LIB[s.type].grp)) || (s.sport === 'lauf' && E.RUNQ.includes(s.type)));
+/* Rückfrage nötig? Nur für frische Aktivitäten (ab vorgestern), ohne offene Einheit derselben Sportart oder wenn die einzige Kandidatin klar nicht passt */
+function axMark(a) {
+  if (!a || !a.date || a.date < E.addD(today, -2) || a.date > today || !S.setupDone) return;
+  const c = openSes(a.date, a.sport);
+  if (!c.length) { a.ask = 'neu'; return; }
+  const fits = c.some(s => { const r = a.dur / 60 / (+s.min || 1); if (r < (hardSes(s) ? .6 : .4) || r > 2.5) return false;
+    return !(hardSes(s) && s.sport === 'rad' && a.IF && s.IF && a.IF < s.IF - .1); });   // z. B. lockere Runde statt geplanter VO2max-Einheit
+  if (!fits) a.ask = 'neu';
+}
+const axLater = new Set(); let AXOPEN = null;   // „Später“: in dieser Sitzung nicht erneut aufdrängen, Hinweis in der Woche bleibt
+function axPending() { return ACTS.filter(a => a.ask).sort((a, b) => (+a.start || 0) - (+b.start || 0)); }
+function askNext(force) {
+  if (!PLAN || !S.setupDone || PEND || $('#dlg').classList.contains('open')) return;
+  if (!force && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const a = axPending().find(x => force || !axLater.has(x.id)); if (!a) return;
+  if (a.ask === 'plan') axImpactDialog(a); else axDialog(a);
+}
+function axHead(a) { return `${E.DOW[(E.pD(a.date).getDay() + 6) % 7]}, ${dfmt(a.date)} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.dist ? ' · ' + (a.dist / 1000).toFixed(1).replace('.', ',') + ' km' : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.np ? ' · NP ' + a.np + ' W' : ''}`; }
+function axDialog(a) {
+  const c = openSes(a.date, a.sport);
+  const why = c.length ? `Geplant ist an dem Tag ${c.map(s => `„${esc(s.title)}“ (${H(s.min)} h)`).join(' bzw. ')} – die Aktivität sieht nicht danach aus.` : `An dem Tag ist keine ${a.sport === 'rad' ? 'Radeinheit' : a.sport === 'lauf' ? 'Laufeinheit' : a.sport === 'kraft' ? 'Krafteinheit' : 'Einheit dieser Art'} offen.`;
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">Neue Aktivität</span><button class="btn sm" data-act="axlater" data-id="${esc(a.id)}">Später</button></div>
+    <h2 id="dlgT">${esc(actName(a))}</h2>
+    <div class="mut">${axHead(a)}</div>
+    <p class="small">${why}</p>
+    <div class="grid"><label class="f">Name<input id="axN" value="${esc(actName(a))}" maxlength="60" autocomplete="off"></label>
+    <label class="f">Art<select id="axS">${[['rad', 'R – Rad'], ['lauf', 'L – Lauf'], ['kraft', 'K – Kraft'], ['sonst', 'Sonstiges']].map(([k, l]) => `<option value="${k}"${a.sport === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="row"><button class="btn pri" data-act="axextra" data-id="${esc(a.id)}">Als zusätzliche Aktivität speichern</button>
+    ${c.map(s => `<button class="btn" data-act="axmatch" data-id="${esc(a.id)}" data-sid="${esc(s.id)}">Als „${esc(s.title)}“ abhaken</button>`).join('')}
+    <button class="btn" data-act="axdrop" data-id="${esc(a.id)}">Nicht übernehmen</button></div>
+    <p class="small mut">Zusätzlich gespeichert hakt sie keine geplante Einheit ab. Danach prüft die App, ob sich durch die Belastung am Plan etwas ändern würde – du entscheidest. „Nicht übernehmen“ verwirft die Aktivität (sie zählt dann auch nicht für Fitness und Wochensummen).</p>`;
+  $('#dlg').classList.add('open'); AXOPEN = a.id;
+}
+/* Wirkung auf den Plan: einmal ohne, einmal mit der Aktivität planen. Die Belastung eines Tages rechnet die App ab dem Folgetag ein –
+   deshalb wird bei einer Aktivität von heute ab morgen verglichen, und die übrigen Einheiten von heute gelten als wie geplant erledigt. */
+function axImpact(id) {
+  const a = ACTS.find(x => x.id === id); if (!a) return null;
+  const T = a.date >= today ? E.addD(a.date, 1) : today;
+  const sim = [];
+  if (a.date === today && PLAN) { const d = findDay(today); if (d) d.sessions.filter(s => !s.matched && ['rad', 'lauf', 'kraft'].includes(s.sport)).forEach((s, i) => sim.push({ id: 'sim' + i, sim: true, date: today, sport: s.sport, dur: Math.round((+s.min || 0) * 60), tss: +s.tss || 0, IF: s.IF, planType: s.subFromType || s.type, start: Math.floor(Date.parse(today + 'T20:00:00') / 1000) + i })); }
+  const mk = keep => ACTS.map(x => { if (x.id !== id) return x; const n = Object.assign({}, x, { extra: true, keepPlan: keep }); delete n.ask; return n; }).concat(sim);
+  let p0, p1; try { const st = plain(S); p0 = E.planAll(st, T, mk(true)); p1 = E.planAll(st, T, mk(false)); } catch (e) { console.error(e); return null; }
+  const map = P => { const m = {}; P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= T) m[d.date] = { d, sig: d.sessions.map(x => [x.sport, x.title, x.min, x.tz || '', x.where || ''].join('/')).join(',') }; })); return m; };
+  const m0 = map(p0), m1 = map(p1), ses = d => d && d.sessions.filter(x => x.sport !== 'event').length ? d.sessions.filter(x => x.sport !== 'event').map(x => `${x.title} (${H(x.min)} h)`).join(' + ') : 'frei';
+  // Maßgeblich sind die nächsten zwei Wochen; spätere Wochen verschieben sich über die Fitness oft um Kleinigkeiten und werden ohnehin laufend neu geplant
+  const all = Object.keys(Object.assign({}, m0, m1)).sort().filter(k => (m0[k] || {}).sig !== (m1[k] || {}).sig), near = E.addD(T, 13);
+  const changes = all.filter(k => k <= near).map(k => ({ date: k, from: ses((m0[k] || {}).d), to: ses((m1[k] || {}).d) })), later = all.length - changes.length;
+  const n0 = new Set(p0.weeks.slice(0, 2).flatMap(w => w.notes)), notes = p1.weeks.slice(0, 2).flatMap(w => w.notes).filter(n => !n0.has(n)).slice(0, 1);   // der erste neue Hinweis nennt meist den Grund
+  return { T, changes, notes: changes.length ? notes : [], later, sim: sim.length };
+}
+async function axSet(a, ch) { Object.assign(a, ch); Object.keys(ch).forEach(k => { if (ch[k] == null) delete a[k]; }); await storeAct(a); replan(); route(true); }
+async function axExtra(id) {
+  const a = ACTS.find(x => x.id === id); if (!a) return;
+  const n = ($('#axN') && $('#axN').value || '').trim().slice(0, 60), sp = $('#axS') ? $('#axS').value : a.sport;
+  await axSet(a, { name: n || null, sport: sp, extra: true, keepPlan: null, ask: 'plan', plan: null });
+  const r = axImpact(id);
+  if (r && !r.changes.length) { closeDlg(); await axSet(a, { ask: null }); toast('Als zusätzliche Aktivität gespeichert – keine Änderungen am Plan'); setTimeout(askNext, 400); return; }
+  axImpactDialog(a, r);
+}
+function axImpactDialog(a, r) {
+  r = r || axImpact(a.id);
+  if (!r) { $('#dlgIn').innerHTML = `<p>Die Auswirkung auf den Plan ließ sich nicht berechnen.</p><div class="row"><button class="btn pri" data-act="axkeep" data-id="${esc(a.id)}" data-v="1">Plan nicht ändern</button><button class="btn" data-act="axkeep" data-id="${esc(a.id)}" data-v="0">Im Plan berücksichtigen</button></div>`; $('#dlg').classList.add('open'); AXOPEN = a.id; return; }
+  const wd = dt => E.DOW[(E.pD(dt).getDay() + 6) % 7] + ' ' + dfmt(dt), max = 6;
+  const tomorrow = r.T > today;
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">Zusätzliche Aktivität</span><button class="btn sm" data-act="axlater" data-id="${esc(a.id)}">Später</button></div>
+    <h2 id="dlgT">${r.changes.length ? 'Der Plan würde sich ändern' : 'Keine Änderungen am Plan in den nächsten zwei Wochen'}</h2>
+    <div class="mut">${esc(actName(a))} · ${axHead(a)}</div>
+    ${r.changes.length ? `<p class="small"><strong>Mit dieser Belastung würde die App ${tomorrow ? 'ab morgen ' : ''}so planen:</strong></p><ul class="small">${r.changes.slice(0, max).map(c => `<li><strong>${wd(c.date)}:</strong> ${esc(c.from)} → <strong>${esc(c.to)}</strong></li>`).join('')}${r.changes.length > max ? `<li>… und ${r.changes.length - max} weitere Tage</li>` : ''}</ul>${r.later ? `<p class="small mut">Dazu kleine Verschiebungen in späteren Wochen (${r.later} ${r.later === 1 ? 'Tag' : 'Tage'}).</p>` : ''}` : ''}
+    ${r.notes.length ? `<p class="small"><strong>Grund laut Planung${tomorrow ? ' für morgen' : ''}:</strong> ${r.notes.map(esc).join(' ')}</p>` : ''}
+    ${tomorrow && r.sim ? '<p class="small mut">Angenommen ist, dass du die übrigen Einheiten von heute wie geplant machst. Die Belastung eines Tages rechnet die App ab dem Folgetag ein.</p>' : ''}
+    <div class="row"><button class="btn pri" data-act="axkeep" data-id="${esc(a.id)}" data-v="0">Ja, Plan anpassen</button><button class="btn" data-act="axkeep" data-id="${esc(a.id)}" data-v="1">Nein, Plan nicht ändern</button></div>
+    <p class="small mut">„Plan nicht ändern“: Die Aktivität zählt weiter für Fitness, Wochensummen und Auswertung, nur die Planung lässt sie außen vor. Umstellen kannst du das jederzeit in der Aktivität.</p>`;
+  $('#dlg').classList.add('open'); AXOPEN = a.id;
+}
 function fmtD(m) { return m < 1 ? Math.round(m * 60) + ' s' : (Math.round(m * 10) / 10).toString().replace('.', ',') + ' min'; }
-function closeDlg() { $('#dlg').classList.remove('open'); if (PEND) pendRevert(); }
+function closeDlg() { $('#dlg').classList.remove('open'); if (AXOPEN) { axLater.add(AXOPEN); AXOPEN = null; } if (PEND) pendRevert(); }
 /* ---------- Rückfrage, bevor eine Einstellung den Plan ändert ----------
    Jede Einstellung wird zuerst nur probeweise eingeplant. Bleibt der Plan gleich (z. B. Gewicht, Ruhepuls), wird sie still gespeichert.
    Ändert sie den Plan, fragt die App mit dem Grund nach; „Nein“ (oder Schließen) nimmt die Änderung zurück. */
@@ -2566,6 +2674,7 @@ function planRulesHtml() {
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
+    <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
   </ol>`;
 }
 /* Beschriftung der Saisonziele: neben der Flagge, ohne Überlappung – passt ein Name nicht in die erste Zeile, kommt er in eine zweite darüber, notfalls gekürzt */
@@ -2893,6 +3002,7 @@ async function icuPull(days, refetch) {
     if (x.source === 'STRAVA' || x._note) { skip++; continue; }
     const st = Math.round(Date.parse(x.start_date || x.start_date_local) / 1000);
     if (!refetch && st && have.some(t => Math.abs(t - st) <= 120)) { seen.add(x.id); continue; }
+    if (st && wasDeleted(st)) { seen.add(x.id); skip++; continue; }   // gelöscht oder „nicht übernehmen“ – auch beim Neuholen nicht wiederbringen
     try {
       const raw = await (await icuFetch(`/activity/${encodeURIComponent(x.id)}/file`)).arrayBuffer();
       const buf = await window.FIT.unpack(raw);
@@ -2903,10 +3013,11 @@ async function icuPull(days, refetch) {
       if (x.type === 'WeightTraining') a.sport = 'kraft';
       if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
         const prev = ACTS.find(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120);
-        if (prev) { ['unreliable', 'maxEffort', 'planType'].forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.id !== a.id) removeAct(prev.id); }
+        if (prev) { ['unreliable', 'maxEffort', 'planType', 'extra', 'keepPlan', 'name', 'ask'].forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.id !== a.id) removeAct(prev.id); }
       }
       const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
+      else if (!refetch) axMark(a);
       await storeAct(a); seen.add(x.id); ok++;
     } catch (e) { seen.add(x.id); bad.push((x.name || x.id) + ' – ' + ((e && e.message) || 'nicht lesbar')); }   // nicht bei jedem Abgleich erneut versuchen
   }
@@ -3069,7 +3180,7 @@ function needHtml(ws, name) {
 }
 function availWeeks() {
   const i = PLAN ? curWeekIndex() : 0;
-  const ws = PLAN && PLAN.weeks[i] ? PLAN.weeks[i].week.start : E.planStart(today);
+  const ws = PLAN && PLAN.weeks[i] ? PLAN.weeks[i].week.start : E.planStart(today, S);
   return { cur: ws, next: E.addD(ws, 7) };
 }
 function viewSettings() {
@@ -3153,6 +3264,8 @@ async function importFit(files) {
       const prev = ACTS.find(x => x.id === a.id); if (prev && prev.unreliable) a.unreliable = true; if (prev && prev.maxEffort) a.maxEffort = true;
       const man = ACTS.filter(x => x.manual && x.date === a.date && x.sport === a.sport).sort((x, y) => Math.abs(x.dur - a.dur) - Math.abs(y.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); repl++; }
+      else if (prev) ['extra', 'keepPlan', 'name', 'ask', 'planType'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; });   // dieselbe Datei erneut: Entscheidung behalten
+      else axMark(a);
       await storeAct(a); ok++;
     } catch (e) { bad.push(f.name + (e && e.message && !/^Defekt|zu kurz/.test(e.message) ? ' – ' + e.message : '')); }
   }
@@ -3190,7 +3303,7 @@ function viewProgress() {
   ${forms ? `<ul class="refs">${forms}</ul>` : ''}
   <h2 style="font-size:28px;margin:22px 0 8px">Aktivitäten</h2>
   ${list.length ? `<table class="stack"><thead><tr><th>Datum</th><th>Art</th><th class="r">Dauer</th><th class="r">TSS</th><th class="r">NP / IF</th><th>Plan</th></tr></thead><tbody>
-  ${list.map(a => `<tr class="arow" data-aid="${esc(a.id)}"><td>${dfmt(a.date)}</td><td>${SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r">${H(a.dur / 60)}</td><td class="r">${a.tss}</td><td class="r">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td>${a.plan ? '✓ ' + esc(a.plan.title) : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
+  ${list.map(a => `<tr class="arow" data-aid="${esc(a.id)}"><td>${dfmt(a.date)}</td><td>${a.name ? esc(a.name) : SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r">${H(a.dur / 60)}</td><td class="r">${a.tss}</td><td class="r">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td>${a.plan ? '✓ ' + esc(a.plan.title) : a.ask ? '<span class="mut">Entscheidung offen</span>' : a.extra ? `<span class="mut">zusätzlich${a.keepPlan ? ', Plan unverändert' : ''}</span>` : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
 }
 let roF = null;
 function drawFit() {
@@ -3226,9 +3339,13 @@ function openAct(id) {
   const prof = a.profile ? (() => { const mx = Math.max(...a.profile, ftp * 1.3); return `<svg class="bigprof" viewBox="0 0 ${a.profile.length} 100" preserveAspectRatio="none" aria-hidden="true">${a.profile.map((v, i) => `<rect x="${i}" y="${(100 - v / mx * 100).toFixed(1)}" width="1" height="${(v / mx * 100).toFixed(1)}" fill="${v < .75 * ftp ? 'var(--base)' : v <= ftp ? '#d9b23a' : 'var(--peak)'}"/>`).join('')}<line x1="0" x2="${a.profile.length}" y1="${100 - ftp / mx * 100}" y2="${100 - ftp / mx * 100}" stroke="var(--ink)" stroke-dasharray="2 2" stroke-width=".5" vector-effect="non-scaling-stroke"/></svg>`; })() : '';
   const dec = a.decoupling != null ? `<p><strong>Entkopplung Leistung/Puls:</strong> ${a.decoupling} % ${a.decWin ? `(Hauptteil ${H(a.decWin.main)} h, ohne ${a.decWin.wu} min Einrollen${a.decWin.cd ? ' und ' + a.decWin.cd + ' min Ausrollen' : ''}${a.decWin.src === 'std' ? ' – Standardwerte, keine geplante Einheit gefunden' : ''}; zweite Hälfte gegen erste)` : '(ältere Berechnung über die ganze Fahrt, Einrollen eingerechnet – zum Neuberechnen die Datei erneut hochladen)'}. ${a.decoupling < 5 ? 'Unter 5 %: aerob stabil.' : 'Über 5 %: der Puls lief der Leistung davon – Ermüdung, Hitze, Flüssigkeit oder noch fehlende Grundlage.'} <span class="mut small">(5 % ist ein Praxiswert, keine harte Grenze.)</span></p>` : '';
   const tid = a.tid ? `<p><strong>Intensitätsverteilung:</strong> ${a.tid[0]} % unter 75 % FTP · ${a.tid[1]} % 75–100 % · ${a.tid[2]} % über FTP</p>` : '';
-  const plan = a.plan ? `<p><strong>Geplant:</strong> ${esc(a.plan.title)} · ${H(a.plan.min)} h · ${a.plan.tss} TSS${a.plan.IF ? ' · IF ' + a.plan.IF.toFixed(2) : ''}. <strong>Absolviert:</strong> ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}. ${verdict(a)}</p>` : '<p class="mut">Keine passende geplante Einheit an diesem Tag.</p>';
+  const plan = a.plan ? `<p><strong>Geplant:</strong> ${esc(a.plan.title)} · ${H(a.plan.min)} h · ${a.plan.tss} TSS${a.plan.IF ? ' · IF ' + a.plan.IF.toFixed(2) : ''}. <strong>Absolviert:</strong> ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}. ${verdict(a)}</p>
+      ${a.date >= E.addD(today, -14) ? `<div class="row"><button class="btn sm" data-act="axcheck" data-id="${esc(a.id)}">Keine Plan-Einheit – als zusätzliche Aktivität führen</button></div>` : ''}`
+    : a.ask ? `<p class="mut">Noch offen, wie die App diese Aktivität behandeln soll.</p><div class="row"><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>`
+    : a.extra ? `<p><strong>Zusätzliche Aktivität</strong> – ${a.keepPlan ? 'die Planung lässt sie außen vor (Plan unverändert). Für Fitness, Wochensummen und Auswertung zählt sie.' : 'der Plan berücksichtigt ihre Belastung.'}</p>${a.date >= E.addD(today, -14) ? `<div class="row"><button class="btn sm" data-act="axcheck" data-id="${esc(a.id)}">Auswirkung auf den Plan prüfen und neu entscheiden</button></div>` : ''}`
+    : '<p class="mut">Keine passende geplante Einheit an diesem Tag.</p>';
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">${SPN[a.sport] || 'Aktivität'}</span><button class="btn sm" data-act="close">Schließen</button></div>
-    <h2 id="dlgT">${dfmt(a.date)} · ${H(a.dur / 60)} h</h2>
+    <h2 id="dlgT">${a.name ? esc(a.name) + ' · ' : ''}${dfmt(a.date)} · ${H(a.dur / 60)} h</h2>
     <div class="mut">${a.dist ? (a.dist / 1000).toFixed(1).replace('.', ',') + ' km · ' : ''}${a.tss} TSS (${esc(a.tssSrc || '')})${a.np ? ' · Ø ' + a.avgP + ' W · NP ' + a.np + ' W · IF ' + a.IF.toFixed(2) : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.pace ? ' · ' + E.fmtPace(a.pace) + ' /km' : ''}</div>
     ${prof}${plan}${dec}${tid}
     ${mm ? `<h3 style="font-size:22px;margin:12px 0 4px">Bestwerte dieser Fahrt</h3><div class="steplist">${mm}</div>` : ''}
@@ -3567,7 +3684,7 @@ function actsInfo(days) {
   const list = ACTS.map(a => E.normAct(a, S)).filter(a => a.date >= from).sort((a, b) => a.start - b.start);
   const best = m => m ? { '1min': m[60], '3min': m[180], '5min': m[300], '8min': m[480], '12min': m[720], '20min': m[1200], '60min': m[3600] } : undefined;
   return { anzahl: list.length, insgesamtHochgeladen: ACTS.length, aeltesteAktivitaet: ACTS.map(a => a.date).sort()[0] || null,
-    aktivitaeten: list.map(a => ({ datum: a.date, datei: a.file || undefined, sport: a.sport, min: Math.round(a.dur / 60), km: a.dist ? Math.round(a.dist / 100) / 10 : undefined, tss: a.tss, tssQuelle: a.tssSrc, NP: a.np || undefined, IF: a.IF ? +a.IF.toFixed(2) : undefined, hfSchnitt: a.avgHR || undefined, hfMax: a.maxHR || undefined, bestleistungenWatt: a.sport === 'rad' ? best(a.mmp) : undefined, maximalversuch8und20min: a.sport === 'rad' && a.mmp ? { '8min': E.effort(a, 480, +S.profile.lthr).why, '20min': E.effort(a, 1200, +S.profile.lthr).why } : undefined, vollGefahrenMarkiert: a.maxEffort || undefined, hardeAbschnitte: a.efforts && a.efforts.length ? a.efforts.map(e => ({ abMin: Math.round(e.at / 60), min: Math.round(e.dur / 6) / 10, watt: e.p, pulsSchnitt: e.hrAvg, pulsMax: e.hrPeak })) : undefined, entkopplung: a.decoupling, zeitInZonen: a.tid ? { unter75: a.tid[0], von75bis100: a.tid[1], ueber100: a.tid[2] } : undefined, moeglicherTest: /ftp|test/i.test(a.file || '') || (a.plan && a.plan.type === 'ftp') || undefined, geplant: a.plan ? a.plan.title + ' (' + a.plan.min + ' min, ' + a.plan.tss + ' TSS)' : 'ungeplant', bewertung: a.plan ? verdict(a) : undefined, unzuverlaessig: a.unreliable || undefined })) };
+    aktivitaeten: list.map(a => ({ datum: a.date, name: a.name || undefined, datei: a.file || undefined, zusaetzlich: a.extra || undefined, planIgnoriert: a.keepPlan || undefined, sport: a.sport, min: Math.round(a.dur / 60), km: a.dist ? Math.round(a.dist / 100) / 10 : undefined, tss: a.tss, tssQuelle: a.tssSrc, NP: a.np || undefined, IF: a.IF ? +a.IF.toFixed(2) : undefined, hfSchnitt: a.avgHR || undefined, hfMax: a.maxHR || undefined, bestleistungenWatt: a.sport === 'rad' ? best(a.mmp) : undefined, maximalversuch8und20min: a.sport === 'rad' && a.mmp ? { '8min': E.effort(a, 480, +S.profile.lthr).why, '20min': E.effort(a, 1200, +S.profile.lthr).why } : undefined, vollGefahrenMarkiert: a.maxEffort || undefined, hardeAbschnitte: a.efforts && a.efforts.length ? a.efforts.map(e => ({ abMin: Math.round(e.at / 60), min: Math.round(e.dur / 6) / 10, watt: e.p, pulsSchnitt: e.hrAvg, pulsMax: e.hrPeak })) : undefined, entkopplung: a.decoupling, zeitInZonen: a.tid ? { unter75: a.tid[0], von75bis100: a.tid[1], ueber100: a.tid[2] } : undefined, moeglicherTest: /ftp|test/i.test(a.file || '') || (a.plan && a.plan.type === 'ftp') || undefined, geplant: a.plan ? a.plan.title + ' (' + a.plan.min + ' min, ' + a.plan.tss + ' TSS)' : a.extra ? 'zusätzlich' + (a.keepPlan ? ' (Plan bewusst nicht angepasst)' : '') : 'ungeplant', bewertung: a.plan ? verdict(a) : undefined, unzuverlaessig: a.unreliable || undefined })) };
 }
 function fitInfo() {
   if (!PLAN) return {};
@@ -3804,6 +3921,13 @@ document.addEventListener('click', e => {
   else if (a === 'close') closeDlg();
   else if (a === 'pendok') { PEND = null; closeDlg(); save(); route(true); toast('Plan angepasst'); }
   else if (a === 'pendno') closeDlg();
+  else if (a === 'axlater') { closeDlg(); route(true); }
+  else if (a === 'axextra') axExtra(b.dataset.id);
+  else if (a === 'axmatch') { const x = ACTS.find(y => y.id === b.dataset.id), s = findSession(b.dataset.sid); if (x && s) { closeDlg(); axSet(x, { ask: null, extra: null, keepPlan: null, planType: s.subFromType || s.type, name: ($('#axN') && $('#axN').value.trim()) || null }).then(() => { toast('Abgehakt: ' + s.title); setTimeout(askNext, 400); }); } }
+  else if (a === 'axdrop') { if (b.dataset.armed) { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Nicht übernommen'); setTimeout(askNext, 400); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich verwerfen?'; } }
+  else if (a === 'axkeep') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const keep = b.dataset.v === '1'; closeDlg(); axSet(x, { ask: null, extra: true, keepPlan: keep || null }).then(() => { toast(keep ? 'Gespeichert – Plan bleibt unverändert' : 'Gespeichert – Plan berücksichtigt die Aktivität'); setTimeout(askNext, 400); }); } }
+  else if (a === 'axnext') askNext(true);
+  else if (a === 'axcheck') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { closeDlg(); axSet(x, { ask: 'plan', extra: true, plan: null }).then(() => axImpactDialog(x)); } }
   else if (a === 'donemark' || a === 'doneedit') { const s = findSession(b.dataset.sid); if (s) doneDialog(s); }
   else if (a === 'donesave') { const s = findSession(b.dataset.sid); if (s) doneSave(s, b); }
   else if (a === 'doneundo') { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Wieder offen'); }
