@@ -179,6 +179,12 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .ftpc{margin:0 0 14px;border-left:6px solid var(--acc)}
 .pv{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}.pv:first-of-type{border-top:0}.pv b{font-weight:700}
 .alink{font:inherit;background:none;border:0;padding:0;cursor:pointer;color:inherit;text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:2px}
+.acts .mu{display:none}
+/* Aktivitätenliste auf dem Handy: zwei Zeilen je Aktivität – Datum, Name, Dauer; darunter TSS, NP/IF und Plan */
+@media(max-width:600px){.acts,.acts tbody{display:block;width:100%}.acts thead{display:none}
+.acts tr{display:block;position:relative;padding:9px 2px 9px 4.9em;border-bottom:1px solid var(--line);line-height:1.45}.acts td{display:inline;border:0;padding:0;text-align:start}
+.acts .ad{position:absolute;left:2px;top:9px;font-size:13px;line-height:1.75;color:var(--mut)}.acts .an{font-weight:600}.acts .at{float:right;margin-inline-start:10px;font-variant-numeric:tabular-nums}
+.acts .as::before{content:"\A";white-space:pre}.acts .as,.acts .ap,.acts .apl{font-size:13px;color:var(--mut)}.acts .as::after,.acts .ap::after{content:" · "}.acts .ap.none{display:none}.acts .mu{display:inline}.acts .at .mu{display:none}}
 .arow{cursor:pointer}.arow:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--run) 35%,transparent)}
 .cmrow{background:color-mix(in srgb,var(--acc) 6%,transparent);border-radius:8px;padding:8px}
@@ -2132,7 +2138,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '11.12.2026 a';
+const APP_VERSION = '11.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3302,8 +3308,8 @@ function viewProgress() {
   <div class="legend"><span class="tag" style="--c:var(--ink)">Fitness (CTL)</span><span class="tag" style="--c:var(--kraft)">Ermüdung (ATL)</span><span class="tag" style="--c:var(--acc)">Form (TSB)</span></div>
   ${forms ? `<ul class="refs">${forms}</ul>` : ''}
   <h2 style="font-size:28px;margin:22px 0 8px">Aktivitäten</h2>
-  ${list.length ? `<table class="stack"><thead><tr><th>Datum</th><th>Art</th><th class="r">Dauer</th><th class="r">TSS</th><th class="r">NP / IF</th><th>Plan</th></tr></thead><tbody>
-  ${list.map(a => `<tr class="arow" data-aid="${esc(a.id)}"><td>${dfmt(a.date)}</td><td>${a.name ? esc(a.name) : SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r">${H(a.dur / 60)}</td><td class="r">${a.tss}</td><td class="r">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td>${a.plan ? '✓ ' + esc(a.plan.title) : a.ask ? '<span class="mut">Entscheidung offen</span>' : a.extra ? `<span class="mut">zusätzlich${a.keepPlan ? ', Plan unverändert' : ''}</span>` : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
+  ${list.length ? `<table class="acts"><thead><tr><th>Datum</th><th>Art</th><th class="r">Dauer</th><th class="r">TSS</th><th class="r">NP / IF</th><th>Plan</th></tr></thead><tbody>
+  ${list.map(a => `<tr class="arow sp-${a.sport}" data-aid="${esc(a.id)}"><td class="ad">${dfmt(a.date)}</td><td class="an">${a.name ? esc(a.name) : SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r at">${H(a.dur / 60)}<span class="mu"> h</span></td><td class="r as">${a.tss}<span class="mu"> TSS</span></td><td class="r ap${a.np ? '' : ' none'}">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td class="apl">${a.plan ? '✓ ' + esc(a.plan.title) : a.ask ? '<span class="mut">Entscheidung offen</span>' : a.extra ? `<span class="mut">zusätzlich${a.keepPlan ? ', Plan unverändert' : ''}</span>` : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
 }
 let roF = null;
 function drawFit() {
