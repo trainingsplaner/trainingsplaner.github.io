@@ -140,6 +140,11 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .steplist b{white-space:nowrap}
 .steplist.kv div{grid-template-columns:minmax(0,1fr) auto}
 .steplist.ex div{grid-template-columns:12px minmax(0,1fr)}.steplist .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;min-width:0}.steplist .exc .small{overflow-wrap:anywhere}
+.exblock{margin:16px 0 6px}.exblock h3{font-size:18px;margin:0 0 2px}.exblock>p{margin:0 0 6px}
+.exitem{border-bottom:1px solid var(--line);padding:10px 0}.exitem .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px}.exitem .exc>span:first-child{font-weight:600}
+.exitem p{margin:6px 0 0}.exfig{display:block;width:100%;max-width:340px;height:auto;max-height:150px;margin:8px 0 2px}
+.exlib .exitem{border:0;padding:0}
+.exfig line,.exfig polyline{stroke-linecap:round;fill:none}.exfig .fp{stroke:var(--mut);opacity:.55;fill:none}.exfig .fi{stroke:var(--ink)}.exfig .ff{stroke:var(--ink);opacity:.38}.exfig .fd{fill:var(--ink);stroke:none}.exfig .fa{stroke:var(--acc)}.exfig .ft{fill:var(--acc)}.exfig .fs{stroke:var(--mut)}
 @media(max-width:600px){.steplist .exc{display:block}.steplist .exc>span{display:block}.steplist .exc .small{margin-top:2px}}
 .planrules{margin-top:16px}.planrules summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rules li{margin:8px 0}
 .bigprof{display:block;width:100%;height:70px;margin:8px 0}
@@ -347,7 +352,10 @@ const REF = {
   dura: 'Jones 2024, J Physiol: Critical Power fällt nach 2 h schwerer Belastung im Mittel um ~10 % (individuell < 1 % bis ~32 %).',
   r3015: 'Rønnestad et al. 2015 und 2020, Scand J Med Sci Sports: 30/15-Intervalle besser als 4×5 min bei gleicher Anstrengung.',
   s48: 'Seiler et al. 2013, Scand J Med Sci Sports: 7 Wochen 4×4, 4×8 oder 4×16 min, jeweils mit der maximal durchhaltbaren Intensität (4×8 bei ~90 % der maximalen Herzfrequenz, Laktat ~9,6 mmol/l, also klar über der Schwelle). 4×8 brachte insgesamt größere Zuwächse bei VO2peak und Leistung als die anderen Protokolle. Die Wattangabe der App (102–108 % FTP) ist eine Übertragung, kein Studienwert.',
-  kraft: 'Rønnestad et al. 2010, Eur J Appl Physiol: schweres Krafttraining verbessert die 5-min-Leistung nach 185 min Radfahren; 1×/Woche hält die Zuwächse in der Wettkampfphase.',
+  kraft: 'Rønnestad et al. 2010, Eur J Appl Physiol: schweres Krafttraining (3 × 4–10 Wdh. bis nahe ans Limit, 2×/Woche) verbessert die 5-min-Leistung nach 185 min Radfahren; 1×/Woche hält die Zuwächse in der Wettkampfphase. Meta-Analyse Llanos-Lagos et al. 2025 (Eur J Appl Physiol, 17 Studien): schweres Krafttraining (≥ 80 % des Maximums) verbessert die Radleistung, vor allem über Effizienz und Spitzenleistung – Sicherheit der Evidenz noch gering.',
+  kraftDos: 'Maximalkraft wächst mit schweren Lasten deutlich mehr als mit leichten (Schoenfeld et al. 2017; Lopez et al. 2021); Kraftausdauer mit 15+ Wdh. ist dafür zu leicht. Bis zum Muskelversagen bringt nicht mehr Kraft (Grgic et al. 2022) – 1–2 Wdh. Reserve schonen die Beine fürs Rad. 2 statt 3 Sätze sind ein Zeitkompromiss: mehr Sätze bringen Trainierten etwas mehr (Ralston et al. 2017). Einbeinige Übungen erlauben schwere Reize mit Kurzhanteln – übertragen aus Studien mit anderen Sportlern.',
+  spring: 'Paton & Hopkins 2005, J Strength Cond Res: einbeinige Sprünge zusammen mit kraftvollen Radsprints verbesserten Sprint- und Ausdauerleistung von Radsportlern. Sprünge allein sind bei Radfahrern kaum untersucht – Trainerpraxis.',
+  mobil: 'Dehnen beugt Verletzungen nach bisheriger Studienlage nicht nachweislich vor (Afonso et al. 2024, Sports Med); Krafttraining dagegen deutlich (Lauersen et al. 2014, Br J Sports Med). Mobilisation steht hier für das Sitzgefühl in langer Aeroposition – Trainerpraxis.',
   taper: 'Bosquet et al. 2007, Med Sci Sports Exerc: 2 Wochen Taper, Umfang −41 bis −60 %, Intensität und Häufigkeit bleiben.',
   knie: 'Reviews zu patellofemoralem Schmerz: Kräftigung von Hüftabduktoren/-außenrotatoren plus Quadrizeps wirkt in der Behandlung. Vorbeugung ist eine Übertragung, nicht direkt belegt.',
   interf: 'Wilson et al. 2012 (Meta-Analyse): Laufen parallel zum Krafttraining bremst Kraftzuwachs stärker als Radfahren.',
@@ -494,18 +502,67 @@ function runTgt(x, prof) { const h = runHr(x, prof), p = runPace(x); return h ? 
 const runTSS = (m, tp, type) => { const f = type && RUN[type] && RUN[type].IF || 1 / 1.25; return Math.round(m / 60 * f * f * 100); };
 
 /* Kraft: Übungen je Fokus */
-const EX = {
-  basis: [['Bulgarische Kniebeuge', 'Quadrizeps, Gesäß, Stabilität', 'knie'], ['Rumänisches Kreuzheben (einbeinig)', 'Hüftstrecker, Gesäß', 'gesaess'], ['Hip Thrust', 'Großer Gesäßmuskel', 'gesaess']],
-  heavy: [['Kniebeuge oder Beinpresse', 'Maximalkraft Beine', 'knie'], ['Rumänisches Kreuzheben', 'Hüftstrecker', 'gesaess'], ['Hip Thrust', 'Großer Gesäßmuskel', 'gesaess']],
-  extra: [['Monster Walk mit Band', 'Hüftabduktoren', 'knie'], ['Seitstütz mit Beinheben', 'Abduktoren, seitlicher Rumpf', 'knie'], ['Copenhagen Plank', 'Adduktoren (innerer Oberschenkel)', 'knie'],
-    ['Dead Bug', 'Tiefe Rumpfmuskulatur', 'rumpf'], ['Pallof Press', 'Rumpf gegen Rotation', 'rumpf'],
-    ['Face Pull mit Band', 'Hintere Schulter, Nacken für die Aeroposition', 'schulter'], ['Y-T-W am Boden', 'Schulterblattmuskulatur', 'schulter']]
+/* ---------- Kraft (12.12.2026 neu): kurz, schwer, wenig Geräte ----------
+   Studienlage: schwere Lasten (4–10 Wdh. nahe am Limit) verbessern Radleistung und Effizienz (Rønnestad 2010, Vikmoen 2017,
+   Meta-Analyse Llanos-Lagos 2025); Maximalkraft wächst mit hohen Lasten mehr als mit leichten (Schoenfeld 2017, Lopez 2021);
+   Training bis zum Versagen bringt nicht mehr (Grgic 2022) → 1–2 Wdh. Reserve. Einbeinig, damit Kurzhanteln reichen.
+   Rumpf/Schulter: Ergänzung für lange Aeroposition (Trainerpraxis), Mobilisation: Sitzgefühl (Trainerpraxis, Dehnen beugt
+   Verletzungen nicht nachweislich vor). Sprünge: Schnellkraft ohne Geräte (Paton & Hopkins 2005 in Kombination mit Kraftsprints). */
+const EXI = {
+  bss: { n: 'Bulgarische Kniebeuge', m: 'Quadrizeps, Gesäß', how: 'Hinteren Fuß auf Stuhl oder Sofa legen, in jeder Hand eine Kurzhantel. Senkrecht absenken, bis das hintere Knie fast den Boden berührt – das vordere Knie bleibt über dem Fuß. Kräftig hochdrücken.' },
+  rdl1: { n: 'Einbeiniges Kreuzheben', m: 'Gesäß, hintere Oberschenkel', how: 'Auf einem Bein stehen, Knie leicht gebeugt, Kurzhantel in der Gegenhand. Mit geradem Rücken nach vorn kippen, das freie Bein geht lang nach hinten, bis hinten im Oberschenkel Zug kommt. Mit dem Gesäß wieder aufrichten.' },
+  ht1: { n: 'Hip Thrust einbeinig', m: 'Großer Gesäßmuskel', how: 'Schulterblätter an Sofa oder Bank, ein Fuß am Boden, Kurzhantel auf der Hüfte, das andere Knie zur Brust. Hüfte hochdrücken, bis Schulter, Hüfte und Knie eine Linie bilden, oben 1 s halten.' },
+  calf: { n: 'Wadenheben einbeinig', m: 'Wade, Achillessehne', how: 'Mit dem Vorfuß auf eine Stufe, die Ferse hängt frei. Kurzhantel auf der Seite des Standbeins, mit der anderen Hand festhalten. Langsam tief absenken, dann ganz auf die Zehenspitzen.' },
+  jump: { n: 'Sprung-Kniebeuge', m: 'Schnellkraft der Beine', how: 'Hüftbreit stehen, zügig in eine halbe Kniebeuge und so explosiv wie möglich hochspringen, Arme schwingen mit. Weich landen, kurz neu hinstellen – jeder Sprung mit voller Kraft.' },
+  side: { n: 'Seitstütz mit Beinheben', m: 'Hüftabduktoren, seitlicher Rumpf', how: 'Seitlich auf Unterarm und Fuß stützen, Körper gerade wie ein Brett. Das obere Bein langsam anheben und wieder senken, die Hüfte bleibt oben.' },
+  cop: { n: 'Copenhagen Plank', m: 'Adduktoren (innerer Oberschenkel)', how: 'Seitstütz, das obere Bein liegt auf Stuhl oder Sofa – mit dem Knie (leichter) oder dem Fuß (schwerer). Das untere Bein zum Sitz hochziehen und Hüfte oben halten.' },
+  monster: { n: 'Monster Walk mit Band', m: 'Hüftabduktoren (Kniestabilität)', how: 'Band knapp über die Knie oder um die Knöchel, leicht in die Knie gehen. Seitlich gehen, ohne dass die Füße zusammenkommen – die Knie bleiben über den Füßen.' },
+  deadbug: { n: 'Dead Bug', m: 'Tiefe Bauchmuskulatur', how: 'Rückenlage, Arme zur Decke, Hüfte und Knie im rechten Winkel. Unteren Rücken in den Boden drücken, gegengleich einen Arm und ein Bein langsam lang machen, zurück, Seite wechseln.' },
+  birddog: { n: 'Bird Dog', m: 'Rückenstrecker, Rumpfstabilität', how: 'Vierfüßlerstand, Rücken gerade. Gegengleich einen Arm nach vorn und ein Bein nach hinten strecken, 2 s halten, ohne dass das Becken kippt.' },
+  facepull: { n: 'Face Pull mit Band', m: 'Hintere Schulter, oberer Rücken', how: 'Band auf Augenhöhe befestigen, z. B. in der Tür. Mit beiden Händen zum Gesicht ziehen, Ellbogen hoch und nach außen, Schulterblätter zusammen.' },
+  ytw: { n: 'Y-T-W in Bauchlage', m: 'Schulterblattmuskulatur, Nacken', how: 'Bauchlage, Stirn knapp über dem Boden. Die gestreckten Arme als Y anheben, dann als T, dann angewinkelt als W – jeweils 2 s halten.' },
+  hipflex: { n: 'Hüftbeuger-Dehnung', m: 'Hüftbeuger – im Sattel ständig verkürzt', how: 'Kniestand, ein Fuß vorn. Po anspannen und die Hüfte leicht nach vorn schieben, bis vorn an der Hüfte Zug kommt. 2 × 30–45 s je Seite.' },
+  tspine: { n: 'Rotation im Vierfüßlerstand', m: 'Brustwirbelsäule, Brust', how: 'Vierfüßlerstand. Eine Hand unter dem Körper zur anderen Seite durchschieben, dann den Arm im Bogen zur Decke öffnen, der Blick folgt der Hand. 8–10 × je Seite, langsam.' },
+  chin: { n: 'Kinn zurückziehen', m: 'Tiefe Nackenmuskulatur', how: 'Aufrecht sitzen oder stehen. Das Kinn waagerecht nach hinten schieben („Doppelkinn“), 5 s halten, lösen. 10 ×.' }
 };
-function strengthPlan(kind, focus) {
-  const on = k => focus[k] !== false;
-  if (kind === 'heavy') return { t: 'Kraft schwer', note: '3 Sätze × 4–6 Wdh. (schwer, saubere Technik), 2–3 min Pause. Zusatzübungen 2 Sätze.', list: [...EX.heavy.filter(e => on(e[2])), ...EX.extra.filter(e => on(e[2]))] };
-  if (kind === 'erhalt') return { t: 'Kraft Erhaltung', note: '2 Sätze × 4–6 Wdh. schwer, Zusatz 1–2 Sätze. Kurz und knackig.', list: [...EX.heavy.filter(e => on(e[2])).slice(0, 2), ...EX.extra.filter(e => on(e[2])).slice(0, 4)] };
-  return { t: 'Kraft Aufbau', note: '3 Sätze × 8–12 Wdh., kontrolliert, 90 s Pause.', list: [...EX.basis.filter(e => on(e[2])), ...EX.extra.filter(e => on(e[2]))] };
+const EXG = { knie: ['side', 'monster', 'cop'], rumpf: ['deadbug', 'birddog'], schulter: ['facepull', 'ytw'] };
+const KRAFT_WARM = '5 min: Hampelmann oder locker auf der Rolle, dann 10 Kniebeugen und 10 Ausfallschritte ohne Gewicht.';
+const KRAFT_LOAD = 'Gewicht so wählen, dass am Satzende nur noch 1–2 saubere Wiederholungen gingen – nicht bis zum Versagen. Schaffst du in beiden Sätzen die obere Zahl, beim nächsten Mal schwerer. Kurzhanteln zu leicht? Rucksack mit Wasserflaschen dazu oder 3 s absenken und unten 1 s halten.';
+function strengthPlan(kind, focus, seed) {
+  const on = k => (focus || {})[k] !== false, sd = Math.abs(+seed || 0);
+  const extras = n => { const g = ['rumpf', 'knie', 'schulter'].filter(on); const out = [];
+    for (let i = 0; i < g.length && out.length < n; i++) { const G = g[(i + sd) % g.length]; out.push(EXG[G][(sd + i) % EXG[G].length]); } return out; };
+  let t, note, blocks;
+  if (kind === 'heavy') {
+    t = 'Kraft schwer'; note = 'Sprünge, 3 schwere Beinübungen, kurz Rumpf/Schulter und Mobilisation – rund 40 min.';
+    blocks = [{ h: 'Aufwärmen', dose: KRAFT_WARM, ex: [] },
+      { h: 'Sprünge', dose: '3 × 5 Sprünge, 1 min Pause – vor dem schweren Teil, solange die Beine frisch sind.', ex: ['jump'] },
+      { h: 'Hauptteil (schwer)', dose: 'Je Übung 1 leichter Aufwärmsatz, dann 2 Sätze × 5–8 Wdh. je Bein, 2–3 min Pause (der Seitenwechsel zählt mit). ' + KRAFT_LOAD, ex: ['bss', 'rdl1', 'calf'] },
+      { h: 'Ergänzung', dose: '2 Sätze, 30–45 s bzw. 8–12 Wdh., kontrolliert.', ex: extras(2) },
+      { h: 'Mobilisation', dose: '5 min zum Schluss, ruhig atmen.', ex: ['hipflex', 'tspine', 'chin'] }];
+  } else if (kind === 'erhalt') {
+    t = 'Kraft Erhalt'; note = 'Kurz und schwer: hält die Kraft mit einer Einheit pro Woche – rund 25 min.';
+    blocks = [{ h: 'Aufwärmen', dose: KRAFT_WARM, ex: [] },
+      { h: 'Sprünge', dose: '2 × 5 Sprünge, 1 min Pause.', ex: ['jump'] },
+      { h: 'Hauptteil (schwer)', dose: 'Je Übung 1 leichter Aufwärmsatz, dann 2 Sätze × 4–6 Wdh. je Bein, 2–3 min Pause. ' + KRAFT_LOAD, ex: ['bss', 'rdl1'] },
+      { h: 'Ergänzung', dose: '2 Sätze, 30–45 s bzw. 8–12 Wdh.', ex: extras(1) },
+      { h: 'Mobilisation', dose: '3 min zum Schluss.', ex: ['hipflex', 'tspine'] }];
+  } else {
+    t = 'Kraft Grundlage'; note = 'Technik lernen und Kraft aufbauen: 3 Beinübungen, kurz Rumpf/Schulter und Mobilisation – rund 35 min. Die ersten zwei Einheiten bewusst leichter, um die Bewegungen zu lernen.';
+    blocks = [{ h: 'Aufwärmen', dose: KRAFT_WARM, ex: [] },
+      { h: 'Hauptteil', dose: 'Je Übung 1 leichter Aufwärmsatz, dann 2 Sätze × 8–10 Wdh. je Bein, 2 min Pause (der Seitenwechsel zählt mit). ' + KRAFT_LOAD, ex: ['bss', 'rdl1', 'ht1'] },
+      { h: 'Ergänzung', dose: '2 Sätze, 30–45 s bzw. 8–12 Wdh., kontrolliert.', ex: extras(2) },
+      { h: 'Mobilisation', dose: '5 min zum Schluss, ruhig atmen.', ex: ['hipflex', 'tspine', 'chin'] }];
+  }
+  blocks = blocks.filter(b => b.h === 'Aufwärmen' || b.ex.length);
+  const list = []; blocks.forEach(b => b.ex.forEach(id => list.push([EXI[id].n, EXI[id].m, id])));
+  return { t, note, blocks, list };
+}
+const KRAFT_MIN = { heavy: 40, erhalt: 25, aufbau: 35 };
+/* Text für Kalender und Uhr: Blöcke mit Dosierung; ältere gespeicherte Einheiten haben nur list */
+function strengthText(s) {
+  if (!s.blocks) return [s.note || '', ...(s.list || []).map(e => '• ' + e[0] + (e[1] ? ' – ' + e[1] : ''))].filter(Boolean).join('\n');
+  return [s.note, ...s.blocks.map(b => b.h.toUpperCase() + ': ' + b.dose + (b.ex.length ? '\n' + b.ex.map(id => '• ' + EXI[id].n).join('\n') : ''))].filter(Boolean).join('\n\n');
 }
 
 /* ---------- Saisonstruktur ---------- */
@@ -664,9 +721,9 @@ function mkRun(type, min, tp, extra) {
   const T = RUN[type];
   return Object.assign({ id: 's' + (++SID), sport: 'lauf', type, title: T.t, min, steps: runSteps(type, min, tp), tss: runTSS(min, tp, type), why: T.why, ref: T.ref, key: false }, extra || {});
 }
-function mkStrength(kind, focus, extra) {
-  const P = strengthPlan(kind, focus); const min = kind === 'erhalt' ? 35 : 45;
-  return Object.assign({ id: 's' + (++SID), sport: 'kraft', type: kind, title: P.t, min, note: P.note, list: P.list, tss: Math.round(min / 60 * 35), why: 'Kraft verbessert die Leistung am Ende langer Fahrten und stützt Knie, Hüfte und Rumpf.', ref: kind === 'aufbau' ? 'knie' : 'kraft', key: false }, extra || {});
+function mkStrength(kind, focus, extra, seed) {
+  const P = strengthPlan(kind, focus, seed); const min = KRAFT_MIN[kind] || 35;
+  return Object.assign({ id: 's' + (++SID), sport: 'kraft', type: kind, title: P.t, min, note: P.note, list: P.list, blocks: P.blocks, tss: Math.round(min / 60 * 35), why: 'Schwere Kraft macht das Treten effizienter und hilft am Ende langer Fahrten; Rumpf und Schultern halten die Position über viele Stunden.', ref: 'kraft', key: false }, extra || {});
 }
 
 const isWinter = (w, st) => st.prefs.winterVO2 && w.phase === 'base' && [11, 0, 1].includes(pD(w.start).getMonth());
@@ -937,7 +994,7 @@ function planWeek(st, w, today, ctx) {
     }
     // ---------- 4. Kraft ----------
     const S = strengthCount(w, P.strengthPerWeek);
-    const sKind = strengthKind(w), sDur = sKind === 'erhalt' ? 35 : 45;
+    const sKind = strengthKind(w), sDur = KRAFT_MIN[sKind] || 35;
     const sDays = [];
     // Erst eine Krafteinheit (Minimum), dann die Läufe, dann – wenn sinnvoll – die zweite Krafteinheit
     const placeStrength = upto => { for (let n = sDays.length; n < upto; n++) {
@@ -958,7 +1015,7 @@ function planWeek(st, w, today, ctx) {
         }
       });
       if (!bestS) { if (!sDays.length) notes.push('Krafttraining: kein passender Tag diese Woche (nur an Ruhetagen oder mit einer kurzen lockeren Einheit; nicht an oder vor Schlüsseleinheit, Test oder langer Fahrt, nicht an Pendeltagen).'); break; }
-      add(D(bestS.d), bestS.sl, mkStrength(sKind, P.focus || {}, { where: 'drinnen', roleWhy: 'An einem Ruhetag oder zusammen mit höchstens einer kurzen lockeren Einheit – nie am Tag einer Schlüsseleinheit oder davor, nie an Pendeltagen. Kommt eine lockere Einheit dazu: Kraft zuerst, das schützt den Kraftzuwachs (Eddens et al. 2018).' }));
+      add(D(bestS.d), bestS.sl, mkStrength(sKind, P.focus || {}, { where: 'drinnen', roleWhy: 'An einem Ruhetag oder zusammen mit höchstens einer kurzen lockeren Einheit – nie am Tag einer Schlüsseleinheit oder davor, nie an Pendeltagen. Kommt eine lockere Einheit dazu: Kraft zuerst, das schützt den Kraftzuwachs (Eddens et al. 2018).' }, w.i + sDays.length));
       sDays.push(bestS.d);
     } };
     placeStrength(Math.min(1, S));
@@ -1633,7 +1690,7 @@ function describe(s, st) {
   const ftp = +st.profile.ftp;
   if (s.sport === 'rad') return s.steps.map(x => `${fmtDur(x[0])} ${x[3]}: ${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W`).join('\n');
   if (s.sport === 'lauf') return s.steps.map(x => `${fmtDur(x[0])} ${x[2]}: ${runTgt(x, st.profile)}`).join('\n');
-  if (s.sport === 'kraft') return s.note + '\n' + s.list.map(e => '• ' + e[0]).join('\n');
+  if (s.sport === 'kraft') return strengthText(s);
   return '';
 }
 function fmtDur(m) { return m < 1 ? Math.round(m * 60) + ' s' : (Math.round(m * 10) / 10 + ' min').replace('.', ','); }
@@ -1682,7 +1739,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2140,7 +2197,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '12.12.2026 a';
+const APP_VERSION = '12.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2436,6 +2493,93 @@ function viewWeek() {
   <details class="card planrules" style="margin-top:22px"><summary><strong>Warum diese Woche so aussieht</strong> – Phase, Wochentyp und Besonderheiten</summary><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
     ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</details>`;
 }
+/* Übungsbilder: einfache Strichfiguren (eigene Zeichnungen), je Übung 1–3 Positionen nebeneinander */
+const FIG = {
+  bss: [
+    { H: [62, 13], S: [61, 22], P: [60, 42], K1: [63, 58], F1: [64, 73], T1: [71, 74], K2: [50, 55], F2: [36, 59], T2: [31, 57], E1: [62, 32], W1: [62, 42], E2: [60, 32], W2: [60, 42], db: [[62, 43]], bench: [18, 60, 24, 14], dir: 1 },
+    { H: [57, 29], S: [55, 38], P: [52, 57], K1: [68, 58], F1: [64, 73], T1: [71, 74], K2: [46, 71], F2: [36, 59], T2: [31, 57], E1: [56, 48], W1: [56, 57], E2: [54, 48], W2: [54, 57], db: [[56, 58]], bench: [18, 60, 24, 14], dir: 1, arrow: [[80, 30], [80, 52]] }],
+  rdl1: [
+    { H: [50, 12], S: [50, 21], P: [50, 41], K1: [51, 57], F1: [50, 73], T1: [57, 74], K2: [47, 57], F2: [44, 72], T2: [50, 73], E1: [51, 31], W1: [51, 41], E2: [49, 31], W2: [49, 41], db: [[51, 42]], dir: 1 },
+    { H: [74, 34], S: [66, 38], P: [47, 43], K1: [51, 58], F1: [50, 73], T1: [57, 74], K2: [32, 44], F2: [17, 45], T2: [15, 39], E1: [66, 48], W1: [66, 58], E2: [65, 48], W2: [65, 58], db: [[66, 59]], dir: 1 }],
+  ht1: [
+    { H: [16, 53], S: [24, 57], P: [36, 71], K1: [51, 60], F1: [56, 73], T1: [62, 74], K2: [44, 56], F2: [53, 51], E1: [29, 66], W1: [35, 68], E2: [28, 65], W2: [34, 67], db: [[36, 67]], bench: [6, 58, 20, 16], dir: -1 },
+    { H: [16, 53], S: [24, 57], P: [40, 56], K1: [56, 56], F1: [56, 73], T1: [62, 74], K2: [50, 43], F2: [60, 47], E1: [31, 55], W1: [38, 52], E2: [30, 54], W2: [37, 51], db: [[40, 52]], bench: [6, 58, 20, 16], dir: -1, arrow: [[76, 66], [76, 46]] }],
+  calf: [
+    { H: [46, 6], S: [46, 15], P: [46, 35], K1: [46, 51], F1: [46, 66], T1: [53, 64], K2: [43, 50], F2: [36, 58], E1: [52, 20], W1: [60, 22], E2: [44, 25], W2: [43, 34], db: [[43, 35]], step: [48, 64, 30, 10], wall: 62, dir: 1 },
+    { H: [46, -1], S: [46, 8], P: [46, 28], K1: [46, 44], F1: [47, 59], T1: [53, 64], K2: [43, 43], F2: [36, 51], E1: [52, 14], W1: [60, 18], E2: [44, 18], W2: [43, 27], db: [[43, 28]], step: [48, 64, 30, 10], wall: 62, dir: 1, arrow: [[30, 66], [30, 50]] }],
+  jump: [
+    { H: [60, 31], S: [55, 38], P: [43, 53], K1: [59, 59], F1: [50, 73], T1: [57, 74], K2: [57, 59], F2: [48, 73], T2: [55, 74], E1: [48, 46], W1: [40, 52], E2: [47, 45], W2: [39, 51], dir: 1 },
+    { H: [52, 1], S: [52, 10], P: [52, 30], K1: [53, 46], F1: [52, 61], T1: [56, 66], K2: [50, 46], F2: [49, 61], T2: [53, 66], E1: [56, 1], W1: [59, -8], E2: [54, 1], W2: [56, -8], dir: 1, arrow: [[76, 60], [76, 32]] }],
+  side: [
+    { H: [12, 58], S: [21, 62], P: [48, 67], K1: [65, 70], F1: [82, 73], K2: [65, 69], F2: [82, 72], E1: [21, 73], W1: [31, 74], E2: [31, 57], W2: [40, 62], dir: 0 },
+    { H: [12, 58], S: [21, 62], P: [48, 67], K1: [65, 70], F1: [82, 73], K2: [64, 59], F2: [80, 51], E1: [21, 73], W1: [31, 74], E2: [31, 57], W2: [40, 62], dir: 0, arrow: [[90, 66], [88, 48]] }],
+  cop: [
+    { H: [12, 58], S: [21, 62], P: [47, 63], K1: [64, 60], F1: [81, 57], K2: [58, 70], F2: [68, 73], E1: [21, 73], W1: [31, 74], E2: [31, 57], W2: [40, 60], bench: [74, 58, 22, 16], dir: 0 },
+    { H: [12, 58], S: [21, 62], P: [47, 61], K1: [64, 59], F1: [81, 57], K2: [63, 64], F2: [77, 64], E1: [21, 73], W1: [31, 74], E2: [31, 56], W2: [40, 59], bench: [74, 58, 22, 16], dir: 0, arrow: [[60, 77], [64, 68]] }],
+  monster: [
+    { H: [50, 15], S: [50, 24], P: [50, 45], K1: [56, 59], F1: [56, 73], T1: [60, 74], K2: [44, 59], F2: [44, 73], T2: [40, 74], E1: [57, 33], W1: [52, 30], E2: [43, 33], W2: [48, 30], band: [[56, 58], [44, 58]], dir: 0 },
+    { H: [55, 15], S: [55, 24], P: [55, 45], K1: [67, 59], F1: [71, 73], T1: [75, 74], K2: [47, 59], F2: [44, 73], T2: [40, 74], E1: [62, 33], W1: [57, 30], E2: [48, 33], W2: [53, 30], band: [[67, 58], [47, 58]], dir: 0, arrow: [[66, 8], [86, 8]] }],
+  deadbug: [
+    { H: [15, 67], S: [24, 70], P: [46, 70], K1: [47, 55], F1: [61, 55], K2: [45, 55], F2: [59, 55], E1: [25, 59], W1: [25, 48], E2: [23, 59], W2: [23, 48], dir: 0, ground: 74 },
+    { H: [15, 67], S: [24, 70], P: [46, 70], K1: [61, 65], F1: [77, 67], K2: [45, 55], F2: [59, 55], E1: [25, 59], W1: [25, 48], E2: [14, 63], W2: [4, 60], dir: 0, arrow: [[66, 52], [80, 60]] }],
+  birddog: [
+    { H: [72, 45], S: [64, 50], P: [40, 51], K1: [40, 73], F1: [26, 73], K2: [42, 73], F2: [28, 73], E1: [64, 62], W1: [64, 73], E2: [66, 62], W2: [66, 73], dir: 1 },
+    { H: [72, 45], S: [64, 50], P: [40, 51], K1: [40, 73], F1: [26, 73], K2: [26, 50], F2: [12, 47], E1: [75, 48], W1: [86, 46], E2: [66, 62], W2: [66, 73], dir: 1, arrow: [[80, 36], [92, 36]] }],
+  facepull: [
+    { H: [41, 12], S: [40, 21], P: [40, 41], K1: [41, 57], F1: [40, 73], T1: [47, 74], K2: [38, 57], F2: [36, 73], T2: [43, 74], E1: [52, 23], W1: [63, 23], E2: [51, 24], W2: [62, 24], band: [[63, 23], [92, 23]], post: 93, dir: 1 },
+    { H: [41, 12], S: [40, 21], P: [40, 41], K1: [41, 57], F1: [40, 73], T1: [47, 74], K2: [38, 57], F2: [36, 73], T2: [43, 74], E1: [30, 18], W1: [46, 12], E2: [29, 19], W2: [45, 13], band: [[46, 12], [92, 23]], post: 93, dir: 1, arrow: [[74, 34], [58, 34]] }],
+  ytw: [
+    { top: 1, H: [50, 12], S: [50, 22], P: [50, 46], K1: [54, 60], F1: [55, 73], K2: [46, 60], F2: [45, 73], E1: [60, 13], W1: [68, 4], E2: [40, 13], W2: [32, 4], label: 'Y' },
+    { top: 1, H: [50, 12], S: [50, 22], P: [50, 46], K1: [54, 60], F1: [55, 73], K2: [46, 60], F2: [45, 73], E1: [62, 22], W1: [74, 22], E2: [38, 22], W2: [26, 22], label: 'T' },
+    { top: 1, H: [50, 12], S: [50, 22], P: [50, 46], K1: [54, 60], F1: [55, 73], K2: [46, 60], F2: [45, 73], E1: [61, 30], W1: [66, 20], E2: [39, 30], W2: [34, 20], label: 'W' }],
+  hipflex: [
+    { H: [48, 29], S: [48, 38], P: [47, 58], K1: [63, 58], F1: [63, 73], T1: [70, 74], K2: [43, 73], F2: [28, 73], E1: [43, 47], W1: [46, 56], E2: [45, 47], W2: [48, 56], dir: 1 },
+    { H: [52, 30], S: [52, 39], P: [53, 59], K1: [64, 58], F1: [63, 73], T1: [70, 74], K2: [43, 73], F2: [28, 73], E1: [47, 48], W1: [51, 57], E2: [49, 48], W2: [53, 57], dir: 1, arrow: [[34, 52], [46, 52]] }],
+  tspine: [
+    { H: [70, 55], S: [64, 50], P: [40, 51], K1: [40, 73], F1: [26, 73], K2: [42, 73], F2: [28, 73], E1: [60, 61], W1: [52, 66], E2: [66, 62], W2: [66, 73], dir: -1 },
+    { H: [71, 43], S: [64, 50], P: [40, 51], K1: [40, 73], F1: [26, 73], K2: [42, 73], F2: [28, 73], E1: [66, 38], W1: [68, 26], E2: [66, 62], W2: [66, 73], dir: 1, arrow: [[82, 62], [82, 34]] }],
+  chin: [
+    { H: [52, 26], S: [47, 44], P: [47, 70], E1: [47, 57], W1: [50, 68], dir: 1, neck: 1, ground: false },
+    { H: [46, 27], S: [47, 44], P: [47, 70], E1: [47, 57], W1: [50, 68], dir: 1, neck: 1, ground: false, arrow: [[70, 26], [58, 26]] }]
+};
+function figPose(p, ox) {
+  const L = (a, b, w) => a && b ? `<line x1="${a[0] + ox}" y1="${a[1]}" x2="${b[0] + ox}" y2="${b[1]}" stroke-width="${w}"/>` : '';
+  let o = '<g class="fp">';
+  if (!p.top && p.ground !== false) o += `<line x1="${ox + 2}" y1="${(p.ground || 74) + 1.5}" x2="${ox + 98}" y2="${(p.ground || 74) + 1.5}" stroke-width="1.5"/>`;
+  if (p.bench) { const [x, y, w, h] = p.bench; o += `<rect x="${x + ox}" y="${y}" width="${w}" height="${h + 1.5}" rx="2" stroke-width="2"/>`; }
+  if (p.step) { const [x, y, w, h] = p.step; o += `<rect x="${x + ox}" y="${y}" width="${w}" height="${h + 1.5}" stroke-width="2"/>`; }
+  if (p.wall != null) o += L([p.wall, -6], [p.wall, 75], 2);
+  if (p.post != null) o += L([p.post, 0], [p.post, 75], 3);
+  o += '</g>';
+  if (p.band) o += `<line class="fa" x1="${p.band[0][0] + ox}" y1="${p.band[0][1]}" x2="${p.band[1][0] + ox}" y2="${p.band[1][1]}" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+  o += `<g class="ff">` + L(p.P, p.K2, 4.5) + L(p.K2, p.F2, 4) + L(p.F2, p.T2, 3) + L(p.S, p.E2, 3.5) + L(p.E2, p.W2, 3) + '</g>';
+  o += `<g class="fi">` + L(p.S, p.P, 6) + (p.neck ? L(p.S, p.H, 4) : '') + L(p.P, p.K1, 5) + L(p.K1, p.F1, 4.5) + L(p.F1, p.T1, 3.5) + L(p.S, p.E1, 4) + L(p.E1, p.W1, 3.5);
+  o += `<circle cx="${p.H[0] + ox}" cy="${p.H[1]}" r="5.6" class="fd"/>`;
+  if (p.dir) o += `<circle cx="${p.H[0] + ox + p.dir * 4.6}" cy="${p.H[1] - .6}" r="1.4" class="fd"/>`;
+  (p.db || []).forEach(([x, y]) => { o += `<rect class="fd" x="${x + ox - 5}" y="${y - 1}" width="10" height="2" rx="1"/><rect class="fd" x="${x + ox - 6.5}" y="${y - 3}" width="3" height="6" rx="1"/><rect class="fd" x="${x + ox + 3.5}" y="${y - 3}" width="3" height="6" rx="1"/>`; });
+  o += '</g>';
+  if (p.arrow) { const [[x1, y1], [x2, y2]] = p.arrow, a = Math.atan2(y2 - y1, x2 - x1), h = 5;
+    o += `<g class="fa" stroke-width="2.2"><line x1="${x1 + ox}" y1="${y1}" x2="${x2 + ox}" y2="${y2}"/><polyline points="${x2 + ox - h * Math.cos(a - .5)},${y2 - h * Math.sin(a - .5)} ${x2 + ox},${y2} ${x2 + ox - h * Math.cos(a + .5)},${y2 - h * Math.sin(a + .5)}"/></g>`; }
+  if (p.label) o += `<text class="ft" x="${ox + 86}" y="74" font-size="14" font-weight="700" text-anchor="middle">${p.label}</text>`;
+  return o;
+}
+function figSvg(id, title) {
+  const ps = FIG[id]; if (!ps) return '';
+  const gap = 14, W = ps.length * 100 + (ps.length - 1) * gap;
+  let y0 = 99, y1 = 0; ps.forEach(p => { Object.keys(p).forEach(k => { const v = p[k]; if (/^[A-Z]\d?$/.test(k) && Array.isArray(v)) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } });
+    (p.arrow || []).forEach(v => { y0 = Math.min(y0, v[1]); }); if (p.bench) y1 = Math.max(y1, p.bench[1] + p.bench[3]); if (p.step) y1 = Math.max(y1, p.step[1] + p.step[3]); if (!p.top && p.ground !== false) y1 = Math.max(y1, (p.ground || 74) + 2); });
+  y0 -= 8; y1 += 3; const ym = (y0 + y1) / 2;
+  let o = ''; ps.forEach((p, i) => { const ox = i * (100 + gap); o += figPose(p, ox);
+    if (i < ps.length - 1) o += `<polyline class="fs" points="${ox + 103},${ym - 6} ${ox + 109},${ym} ${ox + 103},${ym + 6}" stroke-width="2"/>`; });
+  return `<svg class="exfig" viewBox="0 ${y0} ${W} ${y1 - y0}" role="img" aria-label="${title || ''}">${o}</svg>`;
+}
+/* Kraft-Einheit als Blöcke mit Bildern; ältere gespeicherte Einheiten haben nur list */
+function exItem(id, open) { const X = E.EXI[id]; if (!X) return '';
+  return `<div class="exitem"><div class="exc"><span>${esc(X.n)}</span><span class="mut small">${esc(X.m)}</span></div>${figSvg(id, X.n)}<p class="small">${esc(X.how)}</p></div>`; }
+function strengthBody(s) {
+  if (!s.blocks) return `<p>${esc(s.note)}</p><div class="steplist ex">${(s.list || []).map(e => `<div><span aria-hidden="true">•</span><span class="exc"><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></span></div>`).join('')}</div>`;
+  return `<p>${esc(s.note)}</p>${s.blocks.map(b => `<section class="exblock"><h3>${esc(b.h)}</h3><p class="small mut">${esc(b.dose)}</p>${b.ex.map(id => exItem(id)).join('')}</section>`).join('')}`;
+}
 function findDay(date) { for (const wp of PLAN.weeks) for (const d of wp.days) if (d.date === date) return d; return null; }
 const tzText = (s, d) => { const n = d && E.slotNote(s, d); return n === 'Reihenfolge egal' ? n : (TZ[s.tz] || '') + (n ? ' · ' + n : ''); };
 function findSession(id) { for (const wp of PLAN.weeks) for (const d of wp.days) for (const s of d.sessions) if (s.id === id) return s; return null; }
@@ -2445,7 +2589,7 @@ function openSession(id) {
   let body = '';
   if (s.sport === 'rad') body = `<div class="steplist">${s.steps.map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[3])}</span><b>${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W</b></div>`).join('')}</div>`;
   else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(runRow).join('')}</div>`;
-  else if (s.sport === 'kraft') body = `<p>${esc(s.note)}</p><div class="steplist ex">${s.list.map(e => `<div><span aria-hidden="true">•</span><span class="exc"><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></span></div>`).join('')}</div>`;
+  else if (s.sport === 'kraft') body = strengthBody(s);
   else body = `<p>${esc(s.why)}</p>`;
   const food = s.sport === 'rad' && s.min >= 90 ? `<p><strong>Verpflegung:</strong> 60–90 g Kohlenhydrate pro Stunde (${esc(E.REF.ernaehr)})</p>` : '';
   const ref = s.ref && E.REF[s.ref] ? `<p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[s.ref])}</p>` : '';
@@ -2675,10 +2819,11 @@ function planRulesHtml() {
     <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre.</li>
     <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen harten Einheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
-    <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)} ${q(R.knie)}</span></li>
+    <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)}</span></li>
+    <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
     <li><strong>Schritt 4 – Läufe als Ergänzung:</strong> nie am Tag einer Schlüsseleinheit. Lockere Läufe (bis 45 min) dürfen am Tag davor liegen, lange Läufe (ab 60 min) nicht; Kraft- und Pendeltage werden gemieden, damit kein Radumfang verloren geht. Passen weniger Läufe, plant die App weniger. Koppellauf: zuerst laufen, dann direkt lockeres Rad. <span class="mut">${q(R.praxis)}</span></li>
     <li><strong>Schritt 5 – Radumfang bis zum Wochenziel:</strong> Pendeln an sonst freien Tagen, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (draußen oder auf der Rolle bis zu deiner Rollen-Obergrenze) – aber nicht am Tag vor der langen Fahrt, einem Test oder Rennen und nicht in Testwochen: Dort fehlt Umfang wegen des Testprotokolls, das ist gewollt. Heimweg verlängern hat Vorrang vor dem Anhängen. Ist der Tag ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren – nur als Vorschlag, weil Intervalle im Straßenverkehr schlechter genau zu fahren sind; mit „Übernehmen“ plant die App die Woche neu, lange Fahrt verlängern, lockere Grundlage (auch am Tag vor einer Schlüsseleinheit). Lücken unter 40 min zum Wochenziel füllt die App nicht – das ist kein sinnvoller Reiz. Pro Tag eine Einheit – Ausnahmen: Pendeltag morgens und abends, Koppellauf, Kraft mit einer kurzen lockeren Einheit.</li>
-    <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
+    <li><strong>Schritt 6 – Rest, wenn Platz:</strong> zweite Krafteinheit (Grundlage und Aufbau mit zwei pro Woche, Erhalt mit einer – Rønnestad et al. 2010), dritter Lauf nur, wenn das Radziel in deinen Zeitfenstern nicht erreichbar ist.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
@@ -2959,7 +3104,7 @@ function icuRun(s) {
   if (pace.length) head.push(`Tempo nur als Richtwert im Flachen:\n${pace.join('\n')}`);
   return (head.length ? head.join('\n\n') + '\n\n' : '') + icuRepeat(out);
 }
-function icuKraft(s) { return [s.note || '', ...(s.list || []).map(e => '• ' + e[0] + (e[1] ? ' – ' + e[1] : ''))].filter(Boolean).join('\n'); }
+function icuKraft(s) { return E.strengthText(s); }
 /* Geplante Einheiten ab heute als intervals.icu-Events; Schlüssel: Tag + Sportart + Reihenfolge am Tag */
 function icuEvents() {
   const end = E.addD(today, ICU_DAYS - 1), out = [];
@@ -3468,7 +3613,8 @@ function viewLib() {
       <div class="mut small">Beispiel ${H(R.min)} h · ${esc(R.use)}</div><p>${esc(R.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(R.how)}</p>
       <div class="steplist small">${E.runSteps(k, R.min, tp).map(runRow).join('')}</div>
       <p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[R.ref] || '')}</p><div class="row"><button class="btn sm" data-act="libplan" data-id="${k}">Einplanen …</button></div></article>`; }).join('');
-  const kr = ['aufbau', 'heavy', 'erhalt'].map(k => { const P = E.strengthPlan(k, S.prefs.focus || {}); return `<article class="lib card"><h3>${esc(P.t)}</h3><p class="small">${esc(P.note)}</p><ul class="small">${P.list.map(e => `<li>${esc(e[0])} <span class="mut">– ${esc(e[1])}</span></li>`).join('')}</ul></article>`; }).join('');
+  const kr = ['aufbau', 'heavy', 'erhalt'].map(k => { const P = E.strengthPlan(k, S.prefs.focus || {}, 0); return `<article class="lib card"><h3>${esc(P.t)}</h3><div class="mut small">ca. ${E.KRAFT_MIN[k]} min · ${k === 'aufbau' ? 'Grundlage, 2× pro Woche' : k === 'heavy' ? 'Aufbau, 2× pro Woche' : 'Spezifisch und danach, 1× pro Woche'}</div><p class="small">${esc(P.note)}</p>${P.blocks.map(b => `<p class="small"><strong>${esc(b.h)}:</strong> ${b.ex.length ? esc(b.ex.map(id => E.EXI[id].n).join(', ')) + ' – ' : ''}<span class="mut">${esc(b.dose)}</span></p>`).join('')}<p class="small mut">Rumpf-, Knie- und Schulterübungen wechseln von Woche zu Woche.</p></article>`; }).join('');
+  const exAll = Object.keys(E.EXI).map(id => `<article class="lib card exlib">${exItem(id)}</article>`).join('');
   return `<h1 style="font-size:clamp(30px,5vw,44px)">Workout-Bibliothek</h1>
   <p class="mut">Die zentralen Einheiten, die die App plant – mit Begründung und ehrlicher Einordnung der Belege. Watt aus deiner FTP von ${ftp} W. Über „Einplanen …“ ersetzt du eine geplante Einheit derselben Art; die Wochenregeln bleiben erhalten.</p>
   <div class="legend"><span class="lv lv-s">Studienlage</span><span class="lv lv-t">Studien, übertragen</span><span class="lv lv-p">Trainerpraxis</span><span class="lv lv-n">Studie: kein Zusatznutzen</span></div>
@@ -3478,7 +3624,8 @@ function viewLib() {
     <div class="mut small">ca. ${H(T.min)} h inkl. Ein- und Auslaufen · ${esc(T.use)}</div><p class="small"><strong>So geht’s:</strong> ${esc(T.how)}</p><p class="small"><strong>Ergebnis:</strong> ${esc(T.out)}</p><p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[T.ref])}</p>
     <div class="row"><button class="btn sm pri" data-act="libeval" data-id="${k}">Auswerten</button><button class="btn sm" data-act="libtermin" data-id="${k}">Als Termin …</button></div></article>`; }).join('')}</div>
   <h2 class="libh" id="lib-Laufen">Laufen</h2><div class="libg">${run}</div>
-  <h2 class="libh" id="lib-Kraft">Kraft</h2><p class="small mut">${esc(E.REF.kraft)} ${esc(E.REF.knie)}</p><div class="libg">${kr}</div>`;
+  <h2 class="libh" id="lib-Kraft">Kraft</h2><p class="small">Kurz und schwer statt vieler Wiederholungen, mit Kurzhanteln, Band, Stuhl und Körpergewicht.</p><p class="small mut">${esc(E.REF.kraft)} ${esc(E.REF.kraftDos)}</p><div class="libg">${kr}</div>
+  <h3 style="margin-top:20px">Übungen mit Anleitung</h3><p class="small mut">${esc(E.REF.spring)} ${esc(E.REF.mobil)} ${esc(E.REF.knie)}</p><div class="libg">${exAll}</div>`;
 }
 function libDialog(id) {
   const s = E.libPreview(id), L = E.LIB[id], ftp = +S.profile.ftp;
