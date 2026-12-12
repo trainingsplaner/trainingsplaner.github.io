@@ -2206,7 +2206,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '12.12.2026 d';
+const APP_VERSION = '12.12.2026 e';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2380,6 +2380,12 @@ async function gdPull() {
     const p = await gdCall('search_files', { query: "title contains 'trainingsplan-' and trashed = false", excludeContentSnippets: true, orderBy: 'modifiedTime desc', pageSize: 20 });
     const files = (p && p.files) || [];
     gdOwn = files.filter(f => /^trainingsplan-claude-/.test(f.title || ''));
+    // Claude-Dateien, die diese Fassung nicht selbst geschrieben hat (z. B. eine Wiederherstellung aus dem Chat), einmischen
+    const mine = new Set((gdState && gdState.mine) || []), seenF = (gdState && gdState.seenForeign) || '';
+    const foreign = gdOwn.filter(f => !mine.has(f.id) && (f.modifiedTime || '') > seenF).sort((a, b) => a.modifiedTime < b.modifiedTime ? -1 : 1);
+    let fNew = false;
+    if (gdState && gdState.adopted) for (const f of foreign) { try { const fd = JSON.parse(await gdText(f.id)); gdApplying = true; if (applyRemote(fd)) fNew = true; } catch (e) { } finally { gdApplying = false; } await gdMeta({ seenForeign: f.modifiedTime }); }
+    if (fNew) { pushDb(); for (const a of ACTS) { try { await db.doc(COL + '/act_' + a.id).set(JSON.parse(JSON.stringify(a))); } catch (e) { } } gdSoon(1000); }
     const app = files.find(f => f.title === 'trainingsplan-daten.json');
     if (!app) { setSync(gdState && gdState.adopted ? 'Drive: Datei der App nicht gefunden' : 'gespeichert'); return; }
     if (app.modifiedTime === gdAppTime) return;
@@ -2415,9 +2421,11 @@ async function gdPush() {
   try {
     const f = await gdCall('create_file', { title: 'trainingsplan-claude-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json', textContent: JSON.stringify(localDoc()), contentMimeType: 'text/plain', disableConversionToGoogleType: true });
     const id = f && (f.id || (f.file && f.file.id));
-    for (const o of gdOwn) if (o.id !== id) gdCall('trash_file', { fileId: o.id }).catch(() => { });
+    // nur eigene oder bereits eingemischte ältere Dateien wegräumen – nie eine fremde, die noch niemand gelesen hat
+    const mine = new Set((gdState && gdState.mine) || []), seenF = (gdState && gdState.seenForeign) || '';
+    for (const o of gdOwn) if (o.id !== id && (mine.has(o.id) || (o.modifiedTime && o.modifiedTime <= seenF))) gdCall('trash_file', { fileId: o.id }).catch(() => { });
     gdOwn = id ? [{ id, title: 'trainingsplan-claude-' }] : [];
-    await gdMeta({ sig });
+    await gdMeta({ sig, mine: id ? [id] : [] });
     setSync('mit Google Drive abgeglichen ' + new Date().toTimeString().slice(0, 5));
   } catch (e) { setSync('Drive: Speichern nicht möglich'); }
   finally { gdBusy = false; }
