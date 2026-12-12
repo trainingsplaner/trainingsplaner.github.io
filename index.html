@@ -209,6 +209,7 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .libmore{position:absolute;right:0;bottom:0;font-size:13px;color:var(--acc);font-weight:600}.libmore::after{content:" ▾"}.libd[open] .libmore::after{content:" ▴"}
 .libd[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}.libbody>p:first-child{margin-top:0}
 .libt{gap:6px 10px}.libt h3{flex:1 1 9em;min-width:0;margin:0}.libt .lv{flex:0 0 auto}
+.warnsync{border-left:4px solid var(--acc);margin-bottom:14px}
 .libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
 .lv{font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap;border:1px solid}
@@ -2108,7 +2109,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 
   /* ---------- Steuerung ---------- */
   window.TPStore = function (app) {   // app: { localDoc(), applyRemote(doc) -> bool, status(text, tap) }
-    let kind = null, timer = null, busy = false, again = false, lastSync = null, dirty = false, lastStamp = null, watching = false;
+    let kind = null, timer = null, busy = false, again = false, lastSync = null, dirty = false, lastStamp = null, watching = false, synced = false;
     const ad = () => ADAPTERS[kind];
     const t2 = () => new Date().toTimeString().slice(0, 5);
     async function sync(interactive) {
@@ -2133,6 +2134,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
         else lastStamp = stamp;
         lastSync = new Date(); cfgSet(Object.assign(cfgGet() || {}, { kind, lastSync: lastSync.toISOString() }));
         app.status(ad().label() + ' · abgeglichen ' + t2());
+        if (!synced) { synced = true; if (app.synced) try { app.synced(); } catch (e) { } }
         return true;
       } catch (e) {
         if (dirty === false && e && !e.tap) dirty = true;
@@ -2152,6 +2154,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     const api = {
       adapters: () => Object.values(ADAPTERS).map(a => ({ id: a.id, name: a.name, available: a.available() })),
       kind: () => kind,
+      synced: () => !kind || kind === 'browser' || synced,
       label: () => kind ? ad().label() : '',
       lastSync: () => lastSync || ((cfgGet() || {}).lastSync ? new Date(cfgGet().lastSync) : null),
       needsChoice: () => !kind && !((cfgGet() || {}).kind in ADAPTERS),
@@ -2203,12 +2206,67 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '12.12.2026 c';
+const APP_VERSION = '12.12.2026 d';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
 const plain = x => x == null ? x : JSON.parse(JSON.stringify(x));   // Daten aus der Datenbank sind schreibgeschützt (eingefroren) – immer als Kopie übernehmen
-function merge(base, x) { if (!x || typeof x !== 'object') return base; for (const k of Object.keys(base)) { if (x[k] === undefined) continue; if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && Object.keys(base[k]).length) base[k] = merge(base[k], x[k]); else base[k] = x[k]; } if (x.planLog) base.planLog = x.planLog; return base; }
+function merge(base, x) { if (!x || typeof x !== 'object') return base; for (const k of Object.keys(base)) { if (x[k] === undefined) continue; if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && Object.keys(base[k]).length) base[k] = merge(base[k], x[k]); else base[k] = x[k]; } if (x.planLog) base.planLog = x.planLog; if (x.ts && typeof x.ts === 'object') base.ts = x.ts; if (x.ts0) base.ts0 = x.ts0; return base; }
+/* ---------- Feldweiser Abgleich (12.12.2026) ----------
+   Vorher galt für alle Einstellungen zusammen „neuerer Stand gewinnt“ (S.updated). Ein Gerät mit altem Stand, das vor dem
+   ersten Abgleich irgendetwas speicherte (z. B. Startwerte aus intervals.icu), war dadurch „neuer“ und überschrieb Check-ins,
+   Tausche und Verfügbarkeit der anderen Geräte. Jetzt hat jedes Feld (bei Sammlungen jeder Eintrag) einen eigenen Zeitstempel
+   in S.ts; beim Zusammenführen gewinnt je Feld der neuere Wert. Ältere Stände ohne S.ts gelten mit ihrem S.updated (bzw. ts0). */
+const MAPK = ['profile', 'prefs', 'commute', 'checkins', 'planLog', 'subs', 'exceptions', 'weekAvail'];
+const NOSYNC = new Set(['updated', 'ts', 'ts0']);
+let BASE = null;   // Stand beim letzten Speichern/Abgleich – Unterschiede dazu sind eigene Änderungen
+const isMap = (k, v) => MAPK.includes(k) && v && typeof v === 'object' && !Array.isArray(v);
+const MAP2 = ['checkins'];   // Check-ins je Wert (Beine, Schlaf, Stress) – zwei Geräte ergänzen sich statt sich zu überschreiben
+function stPaths(st) { const out = []; for (const k of Object.keys(st || {})) { if (NOSYNC.has(k)) continue; const v = st[k]; if (!isMap(k, v)) { out.push(k); continue; }
+  Object.keys(v).forEach(x => { const w = v[x]; if (MAP2.includes(k) && w && typeof w === 'object' && !Array.isArray(w)) Object.keys(w).forEach(f => out.push(k + '/' + x + '/' + f)); else out.push(k + '/' + x); }); } return out; }
+function getP(st, p) { let o = st; for (const k of p.split('/')) { if (!o || typeof o !== 'object') return undefined; o = o[k]; } return o; }
+function setP(st, p, v) { const ks = p.split('/'), last = ks.pop(); let o = st, chain = [];
+  for (const k of ks) { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) { if (v === undefined) return; o[k] = {}; } chain.push([o, k]); o = o[k]; }
+  if (v === undefined) { delete o[last]; for (let i = chain.length - 1; i >= 1; i--) { const [par, k] = chain[i]; if (Object.keys(par[k]).length) break; delete par[k]; } } else o[last] = plain(v); }
+function tsOf(st, p) { if (!st) return ''; if (!st.ts) return st.updated || ''; const ks = p.split('/'); for (let i = ks.length; i > 0; i--) { const t = st.ts[ks.slice(0, i).join('/')]; if (t) return t; } return st.ts0 || ''; }
+function ensureTs() { if (!S.ts || typeof S.ts !== 'object') { S.ts = {}; S.ts0 = S.updated || ''; } }
+const snapS = () => JSON.parse(JSON.stringify(S));
+function rebase() { ensureTs(); BASE = snapS(); }
+/* eigene Änderungen seit BASE mit Zeitstempel versehen (auch gelöschte Einträge) */
+function stampChanges(now) {
+  ensureTs(); if (!BASE) { BASE = snapS(); return false; }
+  now = now || new Date().toISOString(); let n = 0;
+  const all = new Set(stPaths(S).concat(stPaths(BASE)));
+  all.forEach(p => { if (JSON.stringify(getP(S, p)) !== JSON.stringify(getP(BASE, p))) { S.ts[p] = now; n++; } });
+  // alte Löschvermerke nicht ewig mitschleppen
+  const lim = new Date(Date.now() - 90 * 864e5).toISOString(), live = new Set(stPaths(S));
+  Object.keys(S.ts).forEach(p => { if (!live.has(p) && p.includes('/') && S.ts[p] < lim) delete S.ts[p]; });
+  BASE = snapS(); return n > 0;
+}
+/* fremden Stand einmischen: je Feld gewinnt der neuere; liefert true, wenn sich hier etwas geändert hat */
+function mergeStateFrom(r) {
+  ensureTs(); stampChanges();
+  let n = 0; const all = new Set(stPaths(S).concat(stPaths(r), Object.keys(r.ts || {})));
+  all.forEach(p => { if (NOSYNC.has(p)) return; const tr = tsOf(r, p), tl = tsOf(S, p);
+    if (tr > tl) { const v = getP(r, p); if (JSON.stringify(v) !== JSON.stringify(getP(S, p))) { setP(S, p, v); n++; } S.ts[p] = tr; } });
+  if ((r.updated || '') > (S.updated || '')) S.updated = r.updated;
+  BASE = snapS(); return n > 0;
+}
+/* hat dieser Stand Felder, die neuer sind als im fremden? */
+function stateAhead(r) { if (!r) return true; const all = new Set(stPaths(S).concat(Object.keys(S.ts || {}))); for (const p of all) if (!NOSYNC.has(p) && tsOf(S, p) > tsOf(r, p)) return true; return false; }
+/* Aktivitäten: Messdaten (edited) und eigene Entscheidungen (fe) getrennt – ein erneuter Import löscht keine Markierungen */
+const AFLAGS = ['extra', 'keepPlan', 'planType', 'name', 'ask', 'unreliable', 'maxEffort'];
+const feOf = a => +a.fe || (AFLAGS.some(k => a[k] != null) ? +a.edited || 0 : 0);
+function mergeAct(l, r) {
+  const data = (+r.edited || 0) > (+l.edited || 0) ? r : l, fl = feOf(r) > feOf(l) ? r : l;
+  const out = Object.assign({}, data);
+  AFLAGS.forEach(k => { if (fl[k] != null) out[k] = fl[k]; else delete out[k]; });
+  const fe = Math.max(+l.fe || 0, +r.fe || 0, feOf(fl)); if (fe) out.fe = fe;
+  out.edited = Math.max(+l.edited || 0, +r.edited || 0);
+  return out;
+}
+/* Automatisches (intervals.icu, Umfangs-Neubezug, Planprotokoll) erst nach dem ersten Abgleich mit dem Speicherort */
+const canAuto = () => !SA || !STORE || STORE.synced();
 /* Ab Version 3: bisherige Wochenzeiten gelten nur für die laufende Woche; die Standardwoche wird zur Idealannahme */
 function upgrade(raw) {
   if (!raw || (+raw.version || 1) >= 3 || !Array.isArray(raw.days)) return;
@@ -2217,7 +2275,7 @@ function upgrade(raw) {
   S.days = E.idealFrom(raw.days, S.prefs);
   S.version = 3;
 }
-function loadLocal() { try { const t = localStorage.getItem(LS); if (t) { const raw = JSON.parse(t); S = merge(E.defaultState(), raw); upgrade(raw); } const a = localStorage.getItem(LSA); if (a) { ACTS = JSON.parse(a).map(x => E.normAct(x, S)); if (dedupeActs()) localStorage.setItem(LSA, JSON.stringify(ACTS)); } } catch (e) { } }
+function loadLocal() { try { const t = localStorage.getItem(LS); if (t) { const raw = JSON.parse(t); S = merge(E.defaultState(), raw); upgrade(raw); } rebase(); const a = localStorage.getItem(LSA); if (a) { ACTS = JSON.parse(a).map(x => E.normAct(x, S)); if (dedupeActs()) localStorage.setItem(LSA, JSON.stringify(ACTS)); } } catch (e) { } }
 function saveActsLocal() { dedupeActs(); try { localStorage.setItem(LSA, JSON.stringify(ACTS)); } catch (e) { } gdSoon(); }
 /* Eine geplante Einheit kann nur einmal erledigt sein. Schlüssel eines manuellen Eintrags: Tag, Sport, Zeitfenster und Art der Einheit. */
 function planKey(s) { return [s.date, s.sport, s.slotId || s.tz || '', s.subFromType || s.type || ''].join('|'); }
@@ -2270,7 +2328,7 @@ async function connect() {
     clearTimeout(timer);
     const r = snap.exists ? plain(snap.data()) : null;
     if (r && S.setupDone && S.updated && (!r.updated || S.updated > r.updated)) { pushDb(); }   // in diesem Browser neuer geändert (z. B. während des Ladens) – nicht überschreiben
-    else if (r) { S = merge(E.defaultState(), r); upgrade(r); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } setSync('gespeichert'); if ((+r.version || 1) < 3) pushDb(); }
+    else if (r) { S = merge(E.defaultState(), r); upgrade(r); rebase(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } setSync('gespeichert'); if ((+r.version || 1) < 3) pushDb(); }
     else if (isOwner && await migrateLegacy()) { setSync('Daten übernommen'); }
     else if (S.setupDone) { pushDb(); } else setSync('bereit');
   } catch (e) { clearTimeout(timer); setSync('Daten nicht erreichbar'); }
@@ -2330,7 +2388,7 @@ async function gdPull() {
     const prev = new Map(ACTS.map(a => [a.id, +a.edited || 0]));
     gdApplying = true;
     if (!(gdState && gdState.adopted) && d.state) {                 // erster Abgleich: Stand der eigenständigen App gilt
-      const raw = plain(d.state); dropPend(); S = merge(E.defaultState(), raw); upgrade(raw); S.updated = new Date().toISOString();
+      const raw = plain(d.state); dropPend(); S = merge(E.defaultState(), raw); upgrade(raw); S.updated = new Date().toISOString(); rebase();
       try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
       await gdMeta({ adopted: new Date().toISOString() });
     }
@@ -2350,7 +2408,7 @@ function gdSoon(ms) { if (SA || !gd || gdApplying || !(gdState && gdState.adopte
 async function gdPush() {
   clearTimeout(gdTimer);
   if (SA || !gd || !(gdState && gdState.adopted)) return;
-  const sig = [S.updated, ACTS.length, DELETED.length, ACTS.reduce((m, a) => Math.max(m, +a.edited || 0), 0)].join('|');
+  const sig = [S.updated, JSON.stringify(S.ts || {}).length, ACTS.length, DELETED.length, ACTS.reduce((m, a) => Math.max(m, +a.edited || 0, +a.fe || 0), 0)].join('|');
   if (gdState.sig === sig) return;
   if (gdBusy) { gdSoon(5000); return; }
   gdBusy = true;
@@ -2369,7 +2427,7 @@ async function migrateLegacy() {
   try {
     const st = await db.doc('app/state').get();
     if (!st.exists) return false;
-    const raw0 = plain(st.data()); S = merge(E.defaultState(), raw0); upgrade(raw0);
+    const raw0 = plain(st.data()); S = merge(E.defaultState(), raw0); upgrade(raw0); rebase();
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
     await db.doc(COL + '/state').set(JSON.parse(JSON.stringify(S)));
     const qs = await db.collection('acts').get();
@@ -2386,16 +2444,17 @@ async function saveChat() {
 /* ---------- Planung ---------- */
 function replan() {
   if (PEND) return;   // offene Rückfrage: Plan bleibt beim bestätigten Stand
+  stampChanges();     // eigene Änderungen bekommen jetzt ihren Zeitstempel; was replan selbst schreibt, nicht
   // Bezugsdatum für „Aktuell Stunden/Woche“: ab hier wächst der Umfang Belastungswoche für Belastungswoche
-  if (S.setupDone && !S.profile.hoursDate) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
+  if (S.setupDone && !S.profile.hoursDate && canAuto()) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
   try { PLAN = E.planAll(S, today, ACTS); } catch (e) { console.error(e); PLAN = null; }
   // Letzte Belastungswoche nicht vertragen: neuer, niedrigerer Bezug wird übernommen (sichtbar unter „Aktuell Stunden/Woche“)
-  if (PLAN && PLAN.reanchor && (S.profile.hoursDate !== PLAN.reanchor.date || +S.profile.currentHours !== PLAN.reanchor.hours)) {
-    S.profile.hoursDate = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; S.updated = new Date().toISOString();
+  if (PLAN && PLAN.reanchor && canAuto() && (S.profile.hoursDate !== PLAN.reanchor.date || +S.profile.currentHours !== PLAN.reanchor.hours)) {
+    S.profile.hoursDate = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; stampChanges(); S.updated = new Date().toISOString();
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
     if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700); }
   }
-  logWeek();
+  logWeek(); rebase();
   try { navBadge(); } catch (e) { }
   const ng = (S.goals || []).filter(g => (g.end || g.start) >= today).sort((a, b) => a.start < b.start ? -1 : 1);
   const a = ng.find(g => g.prio === 'A') || ng[0];
@@ -2404,7 +2463,7 @@ function replan() {
 }
 /* kompakte Planübersicht je Woche, damit der Coach später Plan und Ist vergleichen kann */
 function logWeek() {
-  if (!PLAN || !S.setupDone) return;
+  if (!PLAN || !S.setupDone || !canAuto()) return;
   const wp = PLAN.weeks[curWeekIndex()]; if (!wp || wp.week.start > today) return;
   const snap = wp.days.map(d => E.DOW[d.d] + ': ' + (d.sessions.map(x => x.title + ' ' + x.min + "'").join(', ') || '–')).join(' | ');
   S.planLog = S.planLog || {};
@@ -2478,7 +2537,8 @@ function viewWeek() {
       <div><div class="avail">${availChips(d)}</div>${ses || `<div class="empty">${d.rest ? 'Erholung' : d.past ? 'vorbei' : 'frei'}</div>`}${acts}${d.past && d.planned && !d.sessions.length && !(d.acts || []).length ? '' : ''}</div></div>`;
   }).join('');
   const goalLine = w.goal ? ` · ${esc(w.goal.name)}` : w.cGoal ? ` · ${esc(w.cGoal.name)} (C)` : '';
-  return `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
+  const unsynced = SA && STORE && !STORE.synced() ? `<div class="card warnsync"><strong>Noch nicht mit ${esc(STORE.label())} abgeglichen.</strong> Hier fehlen eventuell Check-ins, Entscheidungen und Änderungen von anderen Geräten. Automatische Abgleiche (intervals.icu) warten, bis der Stand geholt ist. <div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="storesync">Jetzt abgleichen</button></div></div>` : '';
+  return unsynced + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
       <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
   ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
@@ -2665,7 +2725,7 @@ async function doneSave2(s) {
   if (s.sport === 'rad' && avgP) { a.avgP = Math.round(avgP); a.IF = Math.round((ex.avgP ? ex.IF * avgP / ex.avgP : avgP / (+S.profile.ftp || 1)) * 100) / 100; a.np = Math.round(a.IF * (+S.profile.ftp || 0)); }
   if (hr) a.avgHR = Math.round(hr);
   if (km) a.dist = Math.round(km * 1000);
-  await storeAct(a); closeDlg(); replan(); route(true); toast(old ? 'Geändert' : 'Als erledigt eingetragen');
+  await storeAct(a, true); closeDlg(); replan(); route(true); toast(old ? 'Geändert' : 'Als erledigt eingetragen');
 }
 function removeAct(id) {
   ACTS = ACTS.filter(x => x.id !== id); saveActsLocal();
@@ -2732,7 +2792,7 @@ function axImpact(id) {
   const n0 = new Set(p0.weeks.slice(0, 2).flatMap(w => w.notes)), notes = p1.weeks.slice(0, 2).flatMap(w => w.notes).filter(n => !n0.has(n)).slice(0, 1);   // der erste neue Hinweis nennt meist den Grund
   return { T, changes, notes: changes.length ? notes : [], later, sim: sim.length };
 }
-async function axSet(a, ch) { Object.assign(a, ch); Object.keys(ch).forEach(k => { if (ch[k] == null) delete a[k]; }); await storeAct(a); replan(); route(true); }
+async function axSet(a, ch) { Object.assign(a, ch); Object.keys(ch).forEach(k => { if (ch[k] == null) delete a[k]; }); await storeAct(a, true); replan(); route(true); }
 async function axExtra(id) {
   const a = ACTS.find(x => x.id === id); if (!a) return;
   const n = ($('#axN') && $('#axN').value || '').trim().slice(0, 60), sp = $('#axS') ? $('#axS').value : a.sport;
@@ -3172,7 +3232,7 @@ async function icuPull(days, refetch) {
       if (x.type === 'WeightTraining') a.sport = 'kraft';
       if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
         const prev = ACTS.find(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120);
-        if (prev) { ['unreliable', 'maxEffort', 'planType', 'extra', 'keepPlan', 'name', 'ask'].forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.id !== a.id) removeAct(prev.id); }
+        if (prev) { AFLAGS.forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.fe) a.fe = prev.fe; if (prev.id !== a.id) removeAct(prev.id); }
       }
       const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
@@ -3186,7 +3246,7 @@ async function icuPull(days, refetch) {
 /* Ein Durchgang: erst holen (damit Erledigtes nicht erneut als Workout geschickt wird), dann Kalender abgleichen */
 async function icuSync(opt) {
   opt = opt || {};
-  if (!icuOn() || icuBusy || !PLAN) return;
+  if (!icuOn() || icuBusy || !PLAN || !canAuto()) return;
   icuBusy = true; icuStatus('Abgleich mit intervals.icu …');
   try {
     const p = await icuPull(opt.days, opt.refetch);
@@ -3220,19 +3280,20 @@ async function icuSeed() {
 }
 function icuStatus(t) { ICU.status = t; const el = $('#icuStat'); if (el) el.textContent = t; }
 /* Nach Planänderungen gesammelt abgleichen; beim Start und beim Zurückkehren in die App höchstens alle 2 Minuten */
-function icuSoon() { if (!icuOn()) return; clearTimeout(icuTimer); icuTimer = setTimeout(() => icuSync(), 20000); }
+function icuSoon() { if (!icuOn() || !canAuto()) return; clearTimeout(icuTimer); icuTimer = setTimeout(() => icuSync(), 20000); }
 let icuWakeTry = 0;
 function icuWake() {
   if (!icuOn() || document.visibilityState !== 'visible') return;
   if (E.fD(new Date()) !== today) { location.reload(); return; }   // App lief über Mitternacht weiter: „heute“ neu bestimmen
   if (!PLAN) { if (icuWakeTry++ < 20) setTimeout(icuWake, 3000); return; }   // beim Start: warten, bis der Plan geladen ist
+  if (!canAuto()) return;   // erst nach dem ersten Abgleich mit dem Speicherort – sonst arbeitet intervals.icu mit einem alten Stand (Fehler 12.12.2026)
   icuWakeTry = 0;
   if (ICU.mig !== 'i') { icuMigrate(); return; }
   if (Date.now() - Date.parse(ICU.pullAt || 0) > 120000) icuSync();
 }
 /* Einmalig nach der Umstellung auf die Berechnung wie intervals.icu: Aktivitäten der letzten 6 Wochen neu bewerten, dann Startwerte übernehmen */
 async function icuMigrate() {
-  if (icuBusy || !PLAN) return;
+  if (icuBusy || !PLAN || !canAuto()) return;
   ICU.mig = 'i'; icuSave();
   await icuSync({ days: 42, refetch: true, loud: true });
   await icuSeed();
@@ -3432,8 +3493,8 @@ async function importFit(files) {
   const msg = `${ok} Aktivität${ok === 1 ? '' : 'en'} eingelesen${repl ? ` (${repl} manuelle${repl === 1 ? 'r Eintrag' : ' Einträge'} ersetzt)` : ''}${bad.length ? '. Nicht lesbar: ' + bad.join('; ') : ''}`;
   if (bad.length) { $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag">FIT-Import</span><button class="btn sm" data-act="close">OK</button></div><p>${esc(msg)}</p>`; $('#dlg').classList.add('open'); } else toast(msg);
 }
-async function storeAct(a) {
-  a.edited = Date.now();
+async function storeAct(a, user) {
+  a.edited = Date.now(); if (user) a.fe = a.edited;
   ACTS = ACTS.filter(x => x.id !== a.id).concat([a]); saveActsLocal();
   if (SA) { if (STORE) STORE.changed(); return; }
   if (db && COL) { try { await db.doc(COL + '/act_' + a.id).set(JSON.parse(JSON.stringify(a))); } catch (e) { setSync('Aktivität nur lokal gespeichert'); } }
@@ -3997,27 +4058,29 @@ function applyRemote(d) {
   let ch = false;
   const del = new Set(DELETED.concat(Array.isArray(d.deleted) ? d.deleted : []));
   if (del.size !== DELETED.length) { DELETED = [...del]; saveDel(); ch = true; }
-  if (d.state && typeof d.state === 'object' && (d.state.updated || '') > (S.updated || '')) {
-    const raw = plain(d.state); dropPend(); S = merge(E.defaultState(), raw); upgrade(raw);
-    try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } ch = true;
+  if (d.state && typeof d.state === 'object') {
+    const r = plain(d.state); if (r.version && (+r.version || 1) < 3) upgrade(r);
+    const pend = PEND; if (mergeStateFrom(r)) { if (pend) dropPend(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } ch = true; }
   }
   const loc = new Map(ACTS.map(a => [a.id, a]));
   (Array.isArray(d.acts) ? d.acts : []).forEach(a => {
     if (!a || !a.id || !a.date || del.has(a.id)) return;
     const l = loc.get(a.id);
-    if (!l || (+a.edited || 0) > (+l.edited || 0)) { loc.set(a.id, E.normAct(plain(a), S)); ch = true; }
+    if (!l) { loc.set(a.id, E.normAct(plain(a), S)); ch = true; return; }
+    const m = mergeAct(l, plain(a));
+    if (JSON.stringify(m) !== JSON.stringify(l)) { loc.set(a.id, E.normAct(m, S)); ch = true; }
   });
   const before = ACTS.length;
   ACTS = [...loc.values()].filter(a => !del.has(a.id));
   if (ACTS.length !== before) ch = true;
-  if (ch) { saveActsLocal(); replan(); icuSoon(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
+  if (ch) { saveActsLocal(); replan(); if (canAuto()) icuSoon(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
   return ch;
 }
-/* Muss die Datei am Speicherort ergänzt werden? (hier neuere Einstellungen, Aktivitäten oder Löschungen, die dort fehlen) */
+/* Muss die Datei am Speicherort ergänzt werden? (hier neuere Felder, Aktivitäten, Entscheidungen oder Löschungen, die dort fehlen) */
 function needsWrite(d) {
-  if ((d.state && d.state.updated || '') < (S.updated || '')) return true;
-  const ids = new Set((d.acts || []).map(a => a.id)); if (ACTS.some(a => !ids.has(a.id))) return true;
-  const ed = new Map((d.acts || []).map(a => [a.id, +a.edited || 0])); if (ACTS.some(a => (+a.edited || 0) > (ed.get(a.id) || 0))) return true;
+  if (stateAhead(d && d.state)) return true;
+  const rm = new Map((d.acts || []).map(a => [a.id, a]));
+  if (ACTS.some(a => { const r = rm.get(a.id); return !r || (+a.edited || 0) > (+r.edited || 0) || feOf(a) > feOf(r); })) return true;
   const dl = new Set(d.deleted || []); return DELETED.some(x => !dl.has(x));
 }
 /* Neue Version auf dem Server? Beim Zurückkehren in die App prüfen und dann neu laden (Home-Bildschirm-Apps laden sonst erst nach dem Schließen neu). */
@@ -4034,7 +4097,7 @@ function initSA() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   window.addEventListener('focus', checkVersion);
   document.addEventListener('visibilitychange', icuWake); setTimeout(icuWake, 5000);
-  STORE = window.TPStore({ localDoc, applyRemote, needsWrite, status: (t, tap) => { setSync(t); const el = $('#sync'); if (el) el.classList.toggle('tap', !!tap); } });
+  STORE = window.TPStore({ localDoc, applyRemote, needsWrite, synced: () => { route(true); setTimeout(icuWake, 500); }, status: (t, tap) => { setSync(t); const el = $('#sync'); if (el) el.classList.toggle('tap', !!tap); } });
   if ('speechSynthesis' in window) {
     const upd = () => { const b = $('#ttsBtn'); if (b) b.textContent = ttsOn ? '■ Stopp' : '🔊 Vorlesen'; };
     tts = {
@@ -4204,8 +4267,8 @@ document.addEventListener('change', e => {
   if (e.target.id === 'ciSick') { setCheckin('sick', e.target.checked || null); setTimeout(() => route(true), 400); return; }
   if (e.target.id === 'ciHr') { setCheckin('hr', e.target.value ? +e.target.value : null); return; }
   if (e.target.id === 'ciNote') { setCheckin('note', e.target.value.trim().slice(0, 200) || null); return; }
-  if (e.target.dataset && e.target.dataset.maxeff) { const a = ACTS.find(x => x.id === e.target.dataset.maxeff); if (a) { a.maxEffort = e.target.checked; storeAct(a); replan(); } return; }
-  if (e.target.dataset && e.target.dataset.unrel) { const a = ACTS.find(x => x.id === e.target.dataset.unrel); if (a) { a.unreliable = e.target.checked; storeAct(a); replan(); } return; }
+  if (e.target.dataset && e.target.dataset.maxeff) { const a = ACTS.find(x => x.id === e.target.dataset.maxeff); if (a) { a.maxEffort = e.target.checked; storeAct(a, true); replan(); } return; }
+  if (e.target.dataset && e.target.dataset.unrel) { const a = ACTS.find(x => x.id === e.target.dataset.unrel); if (a) { a.unreliable = e.target.checked; storeAct(a, true); replan(); } return; }
   const k = e.target.dataset && e.target.dataset.k; if (!k) return;
   clearTimeout(inT);
   if (applyInput(e.target)) flash(e.target);
