@@ -143,7 +143,7 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .exblock{margin:16px 0 6px}.exblock h3{font-size:18px;margin:0 0 2px}.exblock>p{margin:0 0 6px}
 .exitem{border-bottom:1px solid var(--line);padding:10px 0}.exitem .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px}.exitem .exc>span:first-child{font-weight:600}
 .exitem p{margin:6px 0 0}.exfig{display:block;width:100%;max-width:340px;height:auto;max-height:150px;margin:8px 0 2px}
-.exlib .exitem{border:0;padding:0}
+.exlib .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px}.exlib .exc>span:first-child{font-weight:600}
 .exfig line,.exfig polyline{stroke-linecap:round;fill:none}.exfig .fp{stroke:var(--mut);opacity:.55;fill:none}.exfig .fi{stroke:var(--ink)}.exfig .ff{stroke:var(--ink);opacity:.38}.exfig .fd{fill:var(--ink);stroke:none}.exfig .fa{stroke:var(--acc)}.exfig .ft{fill:var(--acc)}.exfig .fs{stroke:var(--mut)}
 @media(max-width:600px){.steplist .exc{display:block}.steplist .exc>span{display:block}.steplist .exc .small{margin-top:2px}}
 .planrules{margin-top:16px}.planrules summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rules li{margin:8px 0}
@@ -203,7 +203,13 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .libnav{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
 .libnav a{font-size:14px;padding:6px 10px;border-radius:99px;border:1px solid var(--line);text-decoration:none;color:var(--ink);background:var(--card)}
 .libh{font-size:28px;margin:24px 0 10px;scroll-margin-top:12px}
-.libg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.libg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
+.libd>summary{list-style:none;cursor:pointer;display:block;position:relative;padding-bottom:22px}.libd>summary::-webkit-details-marker{display:none}
+.libd>summary .prof{margin-top:8px}.libd>summary .exfig{margin:8px 0 0}
+.libmore{position:absolute;right:0;bottom:0;font-size:13px;color:var(--acc);font-weight:600}.libmore::after{content:" ▾"}.libd[open] .libmore::after{content:" ▴"}
+.libd[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}.libbody>p:first-child{margin-top:0}
+.libt{gap:6px 10px}.libt h3{flex:1 1 9em;min-width:0;margin:0}.libt .lv{flex:0 0 auto}
+.libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
 .lv{font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap;border:1px solid}
 .lv-s{color:light-dark(#11734f,#5fd3a5);border-color:currentColor}.lv-t{color:light-dark(#1d5fb8,#7fb0f2);border-color:currentColor}
@@ -2197,7 +2203,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '12.12.2026 b';
+const APP_VERSION = '12.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3594,38 +3600,41 @@ function setEx(date, val) { S.exceptions = S.exceptions || {}; if (val) S.except
 const CATS = ['VO2max', 'Schwelle', 'Sprint', 'Sweet Spot & Tempo', 'Ultra & Ausdauer', 'Grundlage & Erholung', 'Leistungstests Rad', 'Taper & Rennen'];
 const LVLC = { 'Studie': 'lv-s', 'Studie (übertragen)': 'lv-t', 'Praxis': 'lv-p', 'Studie: kein Zusatznutzen': 'lv-n' };
 const LVLT = { 'Studie': 'Studienlage', 'Studie (übertragen)': 'Studien, übertragen', 'Praxis': 'Trainerpraxis', 'Studie: kein Zusatznutzen': 'Studie: kein Zusatznutzen' };
+/* Bibliothekskarte: zugeklappt nur Kopf (Titel, Beleg, Kennzahlen, Diagramm), aufgeklappt alles (12.12.2026) */
+const libCard = (head, body, cls) => `<details class="lib card libd${cls ? ' ' + cls : ''}"><summary>${head}<span class="libmore" aria-hidden="true">Details</span></summary><div class="libbody">${body}</div></details>`;
+const libHead = (t, lvl) => `<div class="row libt" style="justify-content:space-between;align-items:flex-start"><h3>${esc(t)}</h3>${lvl ? `<span class="lv ${LVLC[lvl] || ''}">${esc(LVLT[lvl] || lvl)}</span>` : ''}</div>`;
 function viewLib() {
   const ftp = +S.profile.ftp;
   const card = id => {
     const L = E.LIB[id], s = E.libPreview(id);
-    return `<article class="lib card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3>${esc(s.title)}</h3><span class="lv ${LVLC[L.lvl] || ''}">${esc(LVLT[L.lvl] || L.lvl)}</span></div>
-      <div class="mut small">${esc(s.zone)} · Beispiel ${H(s.min)} h · ${s.tss} TSS · IF ${s.IF.toFixed(2)} · ${esc(L.use)}</div>
-      ${profSvg(s, 'prof')}
-      <p>${esc(s.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(L.how)}</p>
+    return libCard(`${libHead(s.title, L.lvl)}<div class="mut small">${esc(s.zone)} · ${H(s.min)} h · ${s.tss} TSS · IF ${s.IF.toFixed(2)}</div>${profSvg(s, 'prof')}`,
+      `<p class="small mut">${esc(L.use)}</p><p>${esc(s.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(L.how)}</p>
       <p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[s.ref] || '')}</p>
       ${L.out ? `<p class="small"><strong>Ergebnis:</strong> ${esc(L.out)}</p>` : ''}
-      <div class="row"><button class="btn sm" data-act="libopen" data-id="${id}">Ablauf &amp; Watt</button>${L.eval ? `<button class="btn sm pri" data-act="libeval" data-id="${id}">Auswerten</button>` : ''}<button class="btn sm" data-act="libplan" data-id="${id}">Einplanen …</button>${L.eval ? `<button class="btn sm" data-act="libtermin" data-id="${id}">Als Termin …</button>` : ''}</div></article>`;
+      <div class="row"><button class="btn sm" data-act="libopen" data-id="${id}">Ablauf &amp; Watt</button>${L.eval ? `<button class="btn sm pri" data-act="libeval" data-id="${id}">Auswerten</button>` : ''}<button class="btn sm" data-act="libplan" data-id="${id}">Einplanen …</button>${L.eval ? `<button class="btn sm" data-act="libtermin" data-id="${id}">Als Termin …</button>` : ''}</div>`);
   };
   const tp = E.paceSec(S.profile.runThreshold) || 300;
   const run = Object.keys(E.RUN).map(k => { const R = E.RUN[k];
-    if (!R.hard) { const h = E.runHr([0, '', '', ['lt', .70, .85]], S.profile); return `<article class="lib card"><h3>${esc(R.t)}</h3><p>${esc(R.why)}</p><p class="small mut">Puls locker: ${h ? h[0] + '–' + h[1] + ' bpm' : '70–85 %'} (70–85 % deiner Schwellen-HF, Zone 1 nach Friel); im Flachen etwa ${E.fmtPace(tp * 1.2)}–${E.fmtPace(tp * 1.3)} /km. Bergauf gehen, wenn der Puls sonst darüber geht. ${esc(E.REF.praxis)}</p></article>`; }
-    return `<article class="lib card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3>${esc(R.t)}</h3><span class="lv ${LVLC[R.lvl] || ''}">${esc(LVLT[R.lvl] || R.lvl)}</span></div>
-      <div class="mut small">Beispiel ${H(R.min)} h · ${esc(R.use)}</div><p>${esc(R.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(R.how)}</p>
+    if (!R.hard) { const h = E.runHr([0, '', '', ['lt', .70, .85]], S.profile); return libCard(`${libHead(R.t)}<div class="mut small">locker · Puls ${h ? h[0] + '–' + h[1] + ' bpm' : '70–85 % der Schwellen-HF'}</div>`, `<p>${esc(R.why)}</p><p class="small mut">Puls locker: ${h ? h[0] + '–' + h[1] + ' bpm' : '70–85 %'} (70–85 % deiner Schwellen-HF, Zone 1 nach Friel); im Flachen etwa ${E.fmtPace(tp * 1.2)}–${E.fmtPace(tp * 1.3)} /km. Bergauf gehen, wenn der Puls sonst darüber geht. ${esc(E.REF.praxis)}</p>`); }
+    return libCard(`${libHead(R.t, R.lvl)}<div class="mut small">${H(R.min)} h · ${esc(R.use)}</div>`,
+      `<p>${esc(R.why)}</p><p class="small"><strong>So geht’s:</strong> ${esc(R.how)}</p>
       <div class="steplist small">${E.runSteps(k, R.min, tp).map(runRow).join('')}</div>
-      <p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[R.ref] || '')}</p><div class="row"><button class="btn sm" data-act="libplan" data-id="${k}">Einplanen …</button></div></article>`; }).join('');
-  const kr = ['aufbau', 'heavy', 'erhalt'].map(k => { const P = E.strengthPlan(k, S.prefs.focus || {}, 0); return `<article class="lib card"><h3>${esc(P.t)}</h3><div class="mut small">ca. ${E.KRAFT_MIN[k]} min · ${k === 'aufbau' ? 'Grundlage, 2× pro Woche' : k === 'heavy' ? 'Aufbau, 2× pro Woche' : 'Spezifisch und danach, 1× pro Woche'}</div><p class="small">${esc(P.note)}</p>${P.blocks.map(b => `<p class="small"><strong>${esc(b.h)}:</strong> ${b.ex.length ? esc(b.ex.map(id => E.EXI[id].n).join(', ')) + ' – ' : ''}<span class="mut">${esc(b.dose)}</span></p>`).join('')}<p class="small mut">Rumpf-, Knie- und Schulterübungen wechseln von Woche zu Woche.</p></article>`; }).join('');
-  const exAll = Object.keys(E.EXI).map(id => `<article class="lib card exlib">${exItem(id)}</article>`).join('');
+      <p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[R.ref] || '')}</p><div class="row"><button class="btn sm" data-act="libplan" data-id="${k}">Einplanen …</button></div>`); }).join('');
+  const kr = ['aufbau', 'heavy', 'erhalt'].map(k => { const P = E.strengthPlan(k, S.prefs.focus || {}, 0);
+    return libCard(`${libHead(P.t)}<div class="mut small">ca. ${E.KRAFT_MIN[k]} min · ${k === 'aufbau' ? 'Grundlage, 2× pro Woche' : k === 'heavy' ? 'Aufbau, 2× pro Woche' : 'Spezifisch und danach, 1× pro Woche'}</div><p class="small">${esc(P.blocks.filter(b => b.ex.length).map(b => b.h.replace(/ \(.*\)/, '')).join(' · '))}</p>`,
+      `<p class="small">${esc(P.note)}</p>${P.blocks.map(b => `<p class="small"><strong>${esc(b.h)}:</strong> ${b.ex.length ? esc(b.ex.map(id => E.EXI[id].n).join(', ')) + ' – ' : ''}<span class="mut">${esc(b.dose)}</span></p>`).join('')}<p class="small mut">Rumpf-, Knie- und Schulterübungen wechseln von Woche zu Woche.</p>`); }).join('');
+  const exAll = Object.keys(E.EXI).map(id => { const X = E.EXI[id]; return libCard(`<div class="exc"><span>${esc(X.n)}</span><span class="mut small">${esc(X.m)}</span></div>${figSvg(id, X.n)}`, `<p class="small">${esc(X.how)}</p>`, 'exlib'); }).join('');
   return `<h1 style="font-size:clamp(30px,5vw,44px)">Workout-Bibliothek</h1>
-  <p class="mut">Die zentralen Einheiten, die die App plant – mit Begründung und ehrlicher Einordnung der Belege. Watt aus deiner FTP von ${ftp} W. Über „Einplanen …“ ersetzt du eine geplante Einheit derselben Art; die Wochenregeln bleiben erhalten.</p>
+  <p class="mut">Die zentralen Einheiten, die die App plant – mit Begründung und ehrlicher Einordnung der Belege. Antippen zeigt Beschreibung, Quelle und Ablauf. Watt aus deiner FTP von ${ftp} W. Über „Einplanen …“ ersetzt du eine geplante Einheit derselben Art; die Wochenregeln bleiben erhalten.</p>
   <div class="legend"><span class="lv lv-s">Studienlage</span><span class="lv lv-t">Studien, übertragen</span><span class="lv lv-p">Trainerpraxis</span><span class="lv lv-n">Studie: kein Zusatznutzen</span></div>
   <nav class="libnav">${CATS.map(c => `<a href="#bibliothek" data-act="libjump" data-c="${esc(c)}">${esc(c)}</a>`).join('')}<a href="#bibliothek" data-act="libjump" data-c="Leistungstests Lauf">Leistungstests Lauf</a><a href="#bibliothek" data-act="libjump" data-c="Laufen">Laufen</a><a href="#bibliothek" data-act="libjump" data-c="Kraft">Kraft</a></nav>
   ${CATS.map(c => `<h2 class="libh" id="lib-${esc(c.replace(/\W+/g, ''))}">${esc(c)}</h2><div class="libg">${Object.keys(E.LIB).filter(k => E.LIB[k].cat === c).map(card).join('')}</div>`).join('')}
-  <h2 class="libh" id="lib-LeistungstestsLauf">Leistungstests Lauf</h2><div class="libg">${Object.keys(E.RUNTEST).map(k => { const T = E.RUNTEST[k]; return `<article class="lib card"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3>${esc(T.t)}</h3><span class="lv ${LVLC[T.lvl] || ''}">${esc(LVLT[T.lvl] || T.lvl)}</span></div>
-    <div class="mut small">ca. ${H(T.min)} h inkl. Ein- und Auslaufen · ${esc(T.use)}</div><p class="small"><strong>So geht’s:</strong> ${esc(T.how)}</p><p class="small"><strong>Ergebnis:</strong> ${esc(T.out)}</p><p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[T.ref])}</p>
-    <div class="row"><button class="btn sm pri" data-act="libeval" data-id="${k}">Auswerten</button><button class="btn sm" data-act="libtermin" data-id="${k}">Als Termin …</button></div></article>`; }).join('')}</div>
+  <h2 class="libh" id="lib-LeistungstestsLauf">Leistungstests Lauf</h2><div class="libg">${Object.keys(E.RUNTEST).map(k => { const T = E.RUNTEST[k]; return libCard(`${libHead(T.t, T.lvl)}<div class="mut small">ca. ${H(T.min)} h inkl. Ein- und Auslaufen</div>`,
+    `<p class="small mut">${esc(T.use)}</p><p class="small"><strong>So geht’s:</strong> ${esc(T.how)}</p><p class="small"><strong>Ergebnis:</strong> ${esc(T.out)}</p><p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[T.ref])}</p>
+    <div class="row"><button class="btn sm pri" data-act="libeval" data-id="${k}">Auswerten</button><button class="btn sm" data-act="libtermin" data-id="${k}">Als Termin …</button></div>`); }).join('')}</div>
   <h2 class="libh" id="lib-Laufen">Laufen</h2><div class="libg">${run}</div>
-  <h2 class="libh" id="lib-Kraft">Kraft</h2><p class="small">Kurz und schwer statt vieler Wiederholungen, mit Kurzhanteln, Band, Stuhl und Körpergewicht.</p><p class="small mut">${esc(E.REF.kraft)} ${esc(E.REF.kraftDos)}</p><div class="libg">${kr}</div>
-  <h3 style="margin-top:20px">Übungen mit Anleitung</h3><p class="small mut">${esc(E.REF.spring)} ${esc(E.REF.mobil)} ${esc(E.REF.knie)}</p><div class="libg">${exAll}</div>`;
+  <h2 class="libh" id="lib-Kraft">Kraft</h2><p class="small">Kurz und schwer statt vieler Wiederholungen, mit Kurzhanteln, Band, Stuhl und Körpergewicht.</p><details class="libref"><summary class="small">Belege</summary><p class="small mut">${esc(E.REF.kraft)} ${esc(E.REF.kraftDos)}</p></details><div class="libg">${kr}</div>
+  <h3 style="margin-top:20px">Übungen mit Anleitung</h3><details class="libref"><summary class="small">Belege</summary><p class="small mut">${esc(E.REF.spring)} ${esc(E.REF.mobil)} ${esc(E.REF.knie)}</p></details><div class="libg">${exAll}</div>`;
 }
 function libDialog(id) {
   const s = E.libPreview(id), L = E.LIB[id], ftp = +S.profile.ftp;
