@@ -139,6 +139,8 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .steplist div{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:8px;font-size:15px;padding:6px 0;border-bottom:1px solid var(--line)}
 .steplist b{white-space:nowrap}
 .steplist.kv div{grid-template-columns:minmax(0,1fr) auto}
+.steplist.ex div{grid-template-columns:12px minmax(0,1fr)}.steplist .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;min-width:0}.steplist .exc .small{overflow-wrap:anywhere}
+@media(max-width:600px){.steplist .exc{display:block}.steplist .exc>span{display:block}.steplist .exc .small{margin-top:2px}}
 .planrules{margin-top:16px}.planrules summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rules li{margin:8px 0}
 .bigprof{display:block;width:100%;height:70px;margin:8px 0}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:10;max-width:90vw}
@@ -2138,7 +2140,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '11.12.2026 b';
+const APP_VERSION = '12.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2426,13 +2428,13 @@ function viewWeek() {
     <div class="fig1"><div class="num">${t.tss}</div><div class="lbl">TSS (geschätzt)</div></div>
     <div class="fig1"><div class="num">${fit ? Math.round(fit.ctl) + ' / ' + (fit.tsb > 0 ? '+' : '') + Math.round(fit.tsb) : '–'}</div><div class="lbl">Fitness / Form Ende Sonntag (Prognose)</div>${w.start <= today && today <= end && PLAN.hist ? (() => { const tb = Math.round(PLAN.hist.ctl - PLAN.hist.atl); return `<div class="lbl">heute ${Math.round(PLAN.hist.ctl)} / ${tb > 0 ? '+' : ''}${tb}</div>`; })() : ''}</div>
   </div>
-  <div class="why ph-${ph.c}"><strong>Warum diese Woche so aussieht</strong><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
-    ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</div>
   ${(() => { const W = availWeeks(); const t = w.start === W.cur ? 'cur' : w.start === W.next ? 'next' : null; const own = S.weekAvail && S.weekAvail[w.start];
     return own ? '' : t ? `<p class="note">Geplant mit der Standardwoche, also so, wie es für deinen Trainingszuwachs am sinnvollsten wäre. <a href="#verfuegbarkeit" data-act="gotoavail" data-t="${t}">Deine Verfügbarkeit für KW ${kw(w.start)} eintragen</a></p>` : `<p class="note small">Idealplanung mit der Standardwoche – deine echte Verfügbarkeit trägst du kurz vorher ein.</p>`; })()}
   ${wp.more && E.addD(w.start, 6) >= today ? moreBox(wp.more) : ''}
   <div class="row" style="margin:0 0 14px"><button class="btn sm" data-act="ics">Woche als Kalender (.ics)</button><button class="btn sm" data-act="zipweek">Rad-Workouts der Woche (.zip)</button></div>
-  <div class="days">${days}</div>`;
+  <div class="days">${days}</div>
+  <details class="card planrules" style="margin-top:22px"><summary><strong>Warum diese Woche so aussieht</strong> – Phase, Wochentyp und Besonderheiten</summary><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
+    ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</details>`;
 }
 function findDay(date) { for (const wp of PLAN.weeks) for (const d of wp.days) if (d.date === date) return d; return null; }
 const tzText = (s, d) => { const n = d && E.slotNote(s, d); return n === 'Reihenfolge egal' ? n : (TZ[s.tz] || '') + (n ? ' · ' + n : ''); };
@@ -2443,7 +2445,7 @@ function openSession(id) {
   let body = '';
   if (s.sport === 'rad') body = `<div class="steplist">${s.steps.map(x => `<div><b>${fmtD(x[0])}</b><span>${esc(x[3])}</span><b>${Math.round(x[1] * ftp)}–${Math.round(x[2] * ftp)} W</b></div>`).join('')}</div>`;
   else if (s.sport === 'lauf') body = `<div class="steplist">${s.steps.map(runRow).join('')}</div>`;
-  else if (s.sport === 'kraft') body = `<p>${esc(s.note)}</p><div class="steplist">${s.list.map(e => `<div><b>•</b><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></div>`).join('')}</div>`;
+  else if (s.sport === 'kraft') body = `<p>${esc(s.note)}</p><div class="steplist ex">${s.list.map(e => `<div><span aria-hidden="true">•</span><span class="exc"><span>${esc(e[0])}</span><span class="mut small">${esc(e[1])}</span></span></div>`).join('')}</div>`;
   else body = `<p>${esc(s.why)}</p>`;
   const food = s.sport === 'rad' && s.min >= 90 ? `<p><strong>Verpflegung:</strong> 60–90 g Kohlenhydrate pro Stunde (${esc(E.REF.ernaehr)})</p>` : '';
   const ref = s.ref && E.REF[s.ref] ? `<p class="small mut"><strong>Quelle:</strong> ${esc(E.REF[s.ref])}</p>` : '';
