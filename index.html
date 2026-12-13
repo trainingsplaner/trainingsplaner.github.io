@@ -210,6 +210,7 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .libd[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}.libbody>p:first-child{margin-top:0}
 .libt{gap:6px 10px}.libt h3{flex:1 1 9em;min-width:0;margin:0}.libt .lv{flex:0 0 auto}
 .warnsync{border-left:4px solid var(--acc);margin-bottom:14px}
+.syncbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
 .libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
 .lv{font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap;border:1px solid}
@@ -348,7 +349,7 @@ function defaultState() {
     commute: { oneWayMin: 50, km: 22, leave: '07:00', back: '16:30', heimQuality: true },
     prefs: { winterVO2: true, maxIndoor: 120, runsPerWeek: 2, runStartMin: 90, runMaxMin: 300, strengthPerWeek: 2, longDay: 5, backToBack: true, loadPattern: 3,
       focus: { knie: true, gesaess: true, rumpf: true, schulter: true } },
-    exceptions: {}, subs: {}, checkins: {}, termine: []
+    exceptions: {}, subs: {}, checkins: {}, termine: [], dayPlan: {}
   };
 }
 
@@ -794,7 +795,13 @@ function planWeek(st, w, today, ctx) {
   const availMin = allSlots().reduce((s, x) => s + x.max, 0);
   const openDays = days.filter(x => !x.past).length;
   const propNeed = w.target * 60 * openDays / 7;
-  const need = Math.round(Math.min(ctx.doneMin != null ? Math.min(propNeed * 1.2, Math.max(0, w.target * 60 - ctx.doneMin)) : propNeed, availMin));
+  // Rest der Woche: Anteil der offenen Tage (×1,2, keine Trainingsschulden) – aber nie weniger als die lange Fahrt, solange sie noch
+  // aussteht. Sonst schrumpfte sie zum Wochenende hin (Fehler bis 13.12.2026: Sa 2:45 h statt 3 h, So 1:30 h), obwohl Zeitfenster und
+  // Wochenziel sie hergaben. Obergrenze bleiben Wochenziel minus Gefahrenes und die Verfügbarkeit.
+  const longKeep = ctx.doneMin != null && !ctx.longDone && w.kind !== 'race' ? longMin(st, w) : 0;
+  // Was für die restlichen Tage schon geplant war (st.dayPlan), wird nicht still gekürzt – nur Wochenziel und Zeitfenster begrenzen.
+  const restPlan = ctx.restPlan || 0;
+  const need = Math.round(Math.min(ctx.doneMin != null ? Math.min(Math.max(propNeed * 1.2, longKeep, restPlan), Math.max(0, w.target * 60 - ctx.doneMin)) : propNeed, availMin));
   if (w.target * 60 * openDays / 7 > availMin + 1) notes.push(`Deine Zeitfenster reichen nicht für das Wochenziel von ${fmtH(w.target * 60)} h; geplant wird mit ${fmtH(availMin)} h.`);
   let used = 0;
   const dayMin = x => x.sessions.filter(s => s.sport === 'rad' || s.sport === 'lauf').reduce((a, s) => a + s.min, 0);
@@ -984,7 +991,9 @@ function planWeek(st, w, today, ctx) {
     // ---------- 3. Lange Ausfahrt (+ Back-to-Back) ----------
     if (plan.L != null) {
       const sl = longSlot(plan.L);
-      let L = r15(clamp(need * shareL, 90, Math.min(sl.max, 420)));
+      // mindestens die Mindestlänge der Phase (longMin), soweit Zeitfenster und Wochenumfang es hergeben – sonst plante die App 2:45 h
+      // und meldete zugleich „sollte mindestens 3 h dauern“, obwohl 3 h verfügbar waren (Fehler bis 13.12.2026)
+      let L = r15(clamp(Math.max(need * shareL, Math.min(longMin(st, w), need), Math.min(ctx.longPrev || 0, need)), 90, Math.min(sl.max, 420)));   // schon geplante Länge bleibt stabil
       let type = 'long';
       if (w.kind === 'load' && w.phase === 'build') type = w.i % 2 ? 'dura' : 'gut';
       if (w.kind === 'load' && w.phase === 'peak') type = w.i % 2 ? 'tempoL' : 'dura';
@@ -992,7 +1001,8 @@ function planWeek(st, w, today, ctx) {
       if (longIntense(w) && type === 'long' && !ctx.keysOverride) notes.push('Die lange Fahrt ist diese Woche zu kurz für späte Intervalle – dadurch eine Schlüsseleinheit weniger als sonst.');
       if (type === 'gut' && L < 180) type = 'long';
       const x = D(plan.L); if (x.commuteDay) x.commuteMode = 'auto';
-      add(x, sl, mkBike(type, L, null, { where: 'draussen', longRide: true }));
+      const lsNew = add(x, sl, mkBike(type, L, null, { where: 'draussen', longRide: true }));
+      if (ctx.longPrev && L >= ctx.longPrev) lsNew.grown = true;   // übernommene Länge enthält die frühere Verlängerung schon
     }
     if (plan.B != null) {
       const sl = longSlot(plan.B, 90); const x = D(plan.B); if (x.commuteDay) x.commuteMode = 'auto';
@@ -1000,7 +1010,7 @@ function planWeek(st, w, today, ctx) {
       notes.push('Back-to-Back: zwei lange Tage hintereinander simulieren die Ermüdung im Ultra-Rennen.');
     }
     // ---------- 4. Kraft ----------
-    const S = strengthCount(w, P.strengthPerWeek);
+    const S = Math.max(0, strengthCount(w, P.strengthPerWeek) - (ctx.pastKraft || 0));   // laufende Woche: schon geplante Kraft zählt mit
     const sKind = strengthKind(w), sDur = KRAFT_MIN[sKind] || 35;
     const sDays = [];
     // Erst eine Krafteinheit (Minimum), dann die Läufe, dann – wenn sinnvoll – die zweite Krafteinheit
@@ -1029,17 +1039,18 @@ function planWeek(st, w, today, ctx) {
     // ---------- 5. Läufe – Ergänzung: nicht an Krafttagen und möglichst nicht an Pendeltagen, damit der Radumfang nicht leidet; lockere Grundlage kann als Koppel danach kommen ----------
     let R = +P.runsPerWeek || 0;
     if (w.kind === 'taper') R = Math.max(1, R - 1);
+    const R0 = R; R = Math.max(0, R - (ctx.pastRuns || 0));   // laufende Woche: Läufe der vergangenen Tage zählen mit (Fehler bis 13.12.2026: bis zu 4 statt 2)
     const runMin = w.runMin || 0;
     if (R > 0 && runMin >= 25) {
-      const longRun = R > 1 ? Math.max(30, r15(Math.min(runMin * .45, 150))) : Math.max(25, Math.min(r15(runMin), 60));
-      const other = R > 1 ? Math.max(25, Math.round((runMin - longRun) / (R - 1) / 5) * 5) : 0;
+      const longRun = R0 > 1 ? Math.max(30, r15(Math.min(runMin * .45, 150))) : Math.max(25, Math.min(r15(runMin), 60));
+      const other = R0 > 1 ? Math.max(25, Math.round((runMin - longRun) / (R0 - 1) / 5) * 5) : 0;
       const rDays = [];
       for (let r = 0; r < R; r++) {
-        const want = r === 0 ? longRun : other;
+        const want = r + (ctx.pastRuns || 0) === 0 ? longRun : other;   // die Läufe der vergangenen Tage belegen die ersten Plätze (der lange zuerst)
         let bestR = null;
         days.forEach((x, d) => {
           if (!open(x) || x.noRun || rDays.includes(d) || ['Q', 'T', 'preT', 'L', 'B2B', 'preRace'].includes(x.role)) return;
-          if (r === 0 && want >= 60 && (['preQ', 'preL'].includes(x.role) || x.lightOnly)) return;   // langer Lauf (≥ 60 min) nie vor Schlüsseleinheit oder langer Fahrt; lockere Läufe dürfen
+          if (want === longRun && r + (ctx.pastRuns || 0) === 0 && want >= 60 && (['preQ', 'preL'].includes(x.role) || x.lightOnly)) return;   // langer Lauf (≥ 60 min) nie vor Schlüsseleinheit oder langer Fahrt; lockere Läufe dürfen
           const room = Math.min(...[x.cap - dayMin(x)]);
           for (const sl of x.slots) {
             if (!sl.run || free(sl) < 25 || room < 25 || !canAdd(x, sl, { sport: 'lauf', len: want })) continue;
@@ -1157,7 +1168,7 @@ function planWeek(st, w, today, ctx) {
     placeStrength(S);
     if (sDays.length && sDays.length < S) notes.push('Diese Woche eine statt zwei Krafteinheiten: Für die zweite gibt es keinen weiteren passenden Tag. In Studien wurde Kraft mit zwei Einheiten pro Woche aufgebaut und mit einer gehalten (Rønnestad et al. 2010) – mit einer pro Woche baut sie langsamer auf.');
     // ---------- 7. Optionaler dritter Lauf: nur wenn das Wochenziel auf dem Rad nicht erreichbar ist und ein kurzes Fenster frei bleibt ----------
-    const nRuns = days.reduce((a, x) => a + x.sessions.filter(q => q.sport === 'lauf').length, 0);
+    const nRuns = days.reduce((a, x) => a + x.sessions.filter(q => q.sport === 'lauf').length, 0) + (ctx.pastRuns || 0);
     if (!isRace && w.kind !== 'taper' && (+P.runsPerWeek || 0) === 2 && nRuns === 2 && need - used >= 30) {
       let b3 = null;
       days.forEach((x, d) => {
@@ -1531,6 +1542,7 @@ function runPlan(st, today, actsAll, hist, tf) {
   if (ctx.noQToday) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
+  weeks.forEach(wp => { wp.notes = [...new Set(wp.notes || [])]; });
   applySubs(weeks, st2);
   attachActs(weeks, actsAll);
   if ((actsAll || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
@@ -1545,7 +1557,12 @@ function planCurrentWeek(st, w, today, ctx, acts) {
   const full = planWeek(st, w, w.start, {});
   const keysAll = keyList(w, st);
   const remaining = keysAll.slice(); const pastHard = []; const missed = []; let longDone = false; let doneKeys = 0;
-  full.days.filter(d => d.date < today).forEach(d => {
+  // Was vorbei ist, bleibt so, wie es an dem Tag geplant war (st.dayPlan, von der App gespeichert). Vorher wurden vergangene Tage aus
+  // einem Plan „wie am Montag“ neu berechnet – änderte sich eine Eingabe, änderte sich die Vergangenheit (Fehler bis 13.12.2026).
+  const frozen = st.dayPlan || {};
+  const pastDays = full.days.filter(d => d.date < today).map(d => Array.isArray(frozen[d.date])
+    ? Object.assign({}, d, { frozen: true, sessions: frozen[d.date].map(x => Object.assign(JSON.parse(JSON.stringify(x)), { id: 's' + (++SID), date: d.date, frozen: true })) }) : d);
+  pastDays.forEach(d => {
     const as = (acts || []).filter(a => a.date === d.date);
     const bikeMin = as.filter(a => a.sport === 'rad').reduce((s, a) => s + (+a.dur || 0) / 60, 0);
     if (as.some(a => (a.IF && a.IF >= .85) || (+a.tss || 0) >= 150 || (+a.dur || 0) >= 3 * 3600)) pastHard.push(d.d);
@@ -1565,9 +1582,36 @@ function planCurrentWeek(st, w, today, ctx, acts) {
   const pastActs = (acts || []).filter(a => a.date >= w.start && a.date < today && a.sport === 'rad');
   const recent = (acts || []).some(a => a.date >= addD(today, -14));
   const doneMin = recent ? pastActs.reduce((s2, a) => s2 + (+a.dur || 0) / 60, 0) : null;
-  const res = planWeek(st, w, today, Object.assign({}, ctx, { keysOverride: remaining, pastHard, longDone, doneMin }));
+  const restDays = full.days.filter(d => d.date >= today).map(d => d.date);
+  const restPlan = restDays.length && restDays.every(dt => Array.isArray(frozen[dt])) ? restDays.reduce((t, dt) => t + frozen[dt].filter(x => x.sport === 'rad').reduce((u, x) => u + (+x.min || 0), 0), 0) : 0;
+  const longPrev = Math.max(0, ...restDays.map(dt => (frozen[dt] || []).filter(x => x.longRide && !x.b2b).reduce((u, x) => Math.max(u, +x.min || 0), 0)));
+  // Läufe und Kraft der vergangenen Tage (geplant – ob gemacht oder nicht; Verpasstes wird nicht nachgeholt, keine Trainingsschulden)
+  const pastRuns = pastDays.reduce((t, d) => t + Math.max(0, d.sessions.filter(x => x.sport === 'lauf').length - (!d.frozen && subVal((st.subs || {})[d.date]).from === 'lauf' ? 1 : 0)), 0);   // getauschter Lauf (Rad statt Lauf) zählt nicht
+  const pastKraft = pastDays.reduce((t, d) => t + d.sessions.filter(x => x.sport === 'kraft').length, 0);
+  const res = planWeek(st, w, today, Object.assign({}, ctx, { keysOverride: remaining, pastHard, longDone, doneMin, restPlan, longPrev, pastRuns, pastKraft }));
   if (doneMin != null && w.target * 60 - doneMin > 0) res.doneMin = Math.round(doneMin);
-  res.days.forEach(d => { if (d.date < today) { const fd = full.days[d.d]; d.sessions = fd.sessions; d.role = fd.role; d.planned = true; } });
+  res.baseNotes = res.notes.slice();
+  // Läuft die Woche wie geplant, bleiben die restlichen Tage, wie sie gespeichert sind (13.12.2026). Neu geplant wird nur bei echten
+  // Gründen: verpasste Schlüsseleinheit, ungeplante harte Einheit, schlechter Check-in/Ermüdung – oder wenn du selbst etwas
+  // einstellst (st.dayPlanFresh). Sonst würfelte jede Neuberechnung die restlichen Tage um (Lauf ↔ Rad, Längen), ohne Anlass.
+  const futureDays = res.days.filter(d => d.date >= today);
+  const plannedHard = dd => { const pd = pastDays.find(x => x.d === dd); return pd && pd.sessions.some(x => x.key || x.longRide || x.type === 'ftp'); };
+  // nur Abweichungen seit der letzten gespeicherten Planung zählen – Verpasstes, das schon eingeplant ist, löst nicht jeden Tag neu aus
+  const at = frozen['at:' + w.start] || '', since = dd => addD(w.start, dd) >= at;
+  const unplannedHard = pastHard.some(dd => since(dd) && !plannedHard(dd));
+  const keepFuture = !st.dayPlanFresh && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
+    && !ctx.noQToday && !ctx.fatigueUntil && !ctx.lightUntil;
+  if (keepFuture) {
+    futureDays.forEach(d => { d.sessions = frozen[d.date].map(x => Object.assign(JSON.parse(JSON.stringify(x)), { id: 's' + (++SID), date: d.date })); d.kept = true; });
+    const fs = futureDays.flatMap(d => d.sessions), wkS = fs.find(x => x.weekKey);
+    res.weekKey = wkS ? wkS.id : null;
+    const t = res.totals; t.bike = fs.filter(x => x.sport === 'rad').reduce((a, x) => a + x.min, 0); t.run = fs.filter(x => x.sport === 'lauf').reduce((a, x) => a + x.min, 0);
+    t.endu = t.bike + t.run; t.kraft = fs.filter(x => x.sport === 'kraft').reduce((a, x) => a + x.min, 0); t.tss = fs.reduce((a, x) => a + (x.tss || 0), 0); t.free = Math.max(0, t.avail - t.endu - t.kraft);
+    if (Array.isArray(frozen['n:' + w.start])) { res.notes = frozen['n:' + w.start].slice(); res.baseNotes = res.notes.slice(); }
+    try { res.more = timeNeeds(st, w, res.days, today, fs); } catch (e) { }
+    res.kept = true;
+  }
+  res.days.forEach(d => { if (d.date < today) { const fd = pastDays.find(x => x.date === d.date) || full.days[d.d]; d.sessions = fd.sessions; d.role = fd.role; d.planned = true; if (fd.frozen) d.frozen = true; } });
   const futureKey = res.days.some(d => d.date >= today && d.sessions.some(s => s.weekKey));
   res.days.forEach(d => { if (d.date < today) d.sessions.forEach(s => { if (s.weekKey && futureKey) { s.weekKey = false; } }); });
   missed.forEach(m => {
@@ -1609,6 +1653,7 @@ function applySubs(weeks, st) {
   const subs = st.subs || {}, tp = paceSec(st.profile.runThreshold) || 300;
   const days = weeks.flatMap(wp => wp.days);
   days.forEach((d, i) => {
+    if (d.frozen) return;   // festgeschriebener vergangener Tag – der Tausch steckt schon drin
     const id = subVal(subs[d.date]).id; if (!id || !RUN[id] || !RUN[id].hard) return;
     if (!runSubOk(weeks, d.date, id)) return;                      // Wochenregeln gehen vor – Abstand zu harten Tagen nicht unterschreiten
     const j = d.sessions.findIndex(s => s.sport === 'lauf' && (s.type === 'easy' || s.type === 'strides')); if (j < 0) return;
@@ -1616,6 +1661,7 @@ function applySubs(weeks, st) {
     Object.assign(n, { id: o.id, date: o.date, subFrom: o.title, subFromType: o.type }); d.sessions[j] = n;
   });
   weeks.forEach(wp => wp.days.forEach(d => {
+    if (d.frozen) return;
     const { id, from } = subVal(subs[d.date]); if (!id || !BIKE[id] || !LIB[id]) return;
     if (from === 'lauf') {                                          // Rad statt Lauf
       const j = d.sessions.findIndex(easyRunSess); if (j < 0) return;
@@ -2001,7 +2047,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
       return new Promise((res, rej) => {
         this.tc = google.accounts.oauth2.initTokenClient({
           client_id: this.clientId(), scope: 'https://www.googleapis.com/auth/drive.appdata',
-          callback: r => { if (r && r.access_token) { this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { sessionStorage.setItem('tp-gt', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
+          callback: r => { if (r && r.access_token) { this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gt', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
           error_callback: e => rej(new Error((e && e.type) || 'Anmeldung abgebrochen'))
         });
         this.tc.requestAccessToken({ prompt });
@@ -2009,7 +2055,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     },
     async connect() { await this.loadGis(); await this.getToken('consent'); return true; },
     async ready(interactive) {
-      if (!this.token) { try { const t = JSON.parse(sessionStorage.getItem('tp-gt') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
+      if (!this.token) { try { const t = JSON.parse(localStorage.getItem('tp-gt') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
       if (this.token && Date.now() < this.exp) return 'ok';
       if (!interactive) return 'tap';            // Google verlangt für ein neues Zugriffstoken einen Tipp (kein Hintergrund-Abruf ohne Server)
       await this.loadGis(); await this.getToken(''); return 'ok';
@@ -2017,7 +2063,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     label() { return 'Google Drive'; },
     async api(url, opt) {
       const r = await fetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: 'Bearer ' + this.token }, (opt && opt.headers) || {}) }));
-      if (r.status === 401) { this.token = null; try { sessionStorage.removeItem('tp-gt'); } catch (e) { } throw Object.assign(new Error('Anmeldung abgelaufen'), { tap: true }); }
+      if (r.status === 401) { this.token = null; try { localStorage.removeItem('tp-gt'); } catch (e) { } throw Object.assign(new Error('Anmeldung abgelaufen'), { tap: true }); }
       if (!r.ok) throw new Error('Google Drive: Fehler ' + r.status);
       return r;
     },
@@ -2052,7 +2098,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
       return new Promise((res, rej) => {
         this.tc = google.accounts.oauth2.initTokenClient({
           client_id: this.clientId(), scope: SCOPE_C,
-          callback: r => { if (r && r.access_token) { if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE_C.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst geht der Claude-Abgleich nicht')); return; } this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { sessionStorage.setItem('tp-gtc', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
+          callback: r => { if (r && r.access_token) { if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE_C.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst geht der Claude-Abgleich nicht')); return; } this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gtc', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
           error_callback: e => rej(new Error((e && e.type) || 'Anmeldung abgebrochen'))
         });
         this.tc.requestAccessToken({ prompt });
@@ -2060,7 +2106,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     },
     async connect() { await this.loadGis(); await this.getToken('select_account consent'); this.fileId = null; return true; },
     async ready(interactive) {
-      if (!this.token) { try { const t = JSON.parse(sessionStorage.getItem('tp-gtc') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
+      if (!this.token) { try { const t = JSON.parse(localStorage.getItem('tp-gtc') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
       if (this.token && Date.now() < this.exp) return 'ok';
       if (!interactive) return 'tap';
       await this.loadGis(); await this.getToken(''); return 'ok';
@@ -2206,7 +2252,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '12.12.2026 e';
+const APP_VERSION = '13.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2217,7 +2263,7 @@ function merge(base, x) { if (!x || typeof x !== 'object') return base; for (con
    ersten Abgleich irgendetwas speicherte (z. B. Startwerte aus intervals.icu), war dadurch „neuer“ und überschrieb Check-ins,
    Tausche und Verfügbarkeit der anderen Geräte. Jetzt hat jedes Feld (bei Sammlungen jeder Eintrag) einen eigenen Zeitstempel
    in S.ts; beim Zusammenführen gewinnt je Feld der neuere Wert. Ältere Stände ohne S.ts gelten mit ihrem S.updated (bzw. ts0). */
-const MAPK = ['profile', 'prefs', 'commute', 'checkins', 'planLog', 'subs', 'exceptions', 'weekAvail'];
+const MAPK = ['profile', 'prefs', 'commute', 'checkins', 'planLog', 'subs', 'exceptions', 'weekAvail', 'dayPlan'];
 const NOSYNC = new Set(['updated', 'ts', 'ts0']);
 let BASE = null;   // Stand beim letzten Speichern/Abgleich – Unterschiede dazu sind eigene Änderungen
 const isMap = (k, v) => MAPK.includes(k) && v && typeof v === 'object' && !Array.isArray(v);
@@ -2292,6 +2338,8 @@ function dedupeActs() {
   if (!SA && db && COL) drop.forEach(id => db.doc(COL + '/act_' + id).delete().catch(() => { }));
   return drop.length;
 }
+/* Eigene Änderung, die den Plan betrifft: restliche Tage neu planen (ohne Hinweis „automatisch angepasst“) */
+function saveFresh() { FRESH = true; save(); }
 function save() {
   S.updated = new Date().toISOString();
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
@@ -2455,19 +2503,50 @@ function replan() {
   stampChanges();     // eigene Änderungen bekommen jetzt ihren Zeitstempel; was replan selbst schreibt, nicht
   // Bezugsdatum für „Aktuell Stunden/Woche“: ab hier wächst der Umfang Belastungswoche für Belastungswoche
   if (S.setupDone && !S.profile.hoursDate && canAuto()) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
-  try { PLAN = E.planAll(S, today, ACTS); } catch (e) { console.error(e); PLAN = null; }
+  try { PLAN = E.planAll(FRESH ? Object.assign({}, S, { dayPlanFresh: true }) : S, today, ACTS); } catch (e) { console.error(e); PLAN = null; }
   // Letzte Belastungswoche nicht vertragen: neuer, niedrigerer Bezug wird übernommen (sichtbar unter „Aktuell Stunden/Woche“)
   if (PLAN && PLAN.reanchor && canAuto() && (S.profile.hoursDate !== PLAN.reanchor.date || +S.profile.currentHours !== PLAN.reanchor.hours)) {
     S.profile.hoursDate = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; stampChanges(); S.updated = new Date().toISOString();
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
     if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700); }
   }
-  logWeek(); rebase();
+  keepDays(); logWeek(); rebase();
   try { navBadge(); } catch (e) { }
   const ng = (S.goals || []).filter(g => (g.end || g.start) >= today).sort((a, b) => a.start < b.start ? -1 : 1);
   const a = ng.find(g => g.prio === 'A') || ng[0];
   const dd = a ? Math.max(0, E.diffDays(today, a.start)) : 0;
   $('#next').innerHTML = a ? `<span class="cdn">${dd > 13 ? Math.ceil(dd / 7) : dd}</span><span class="cdt">${dd > 13 ? 'Wochen' : dd === 1 ? 'Tag' : 'Tage'} bis<b>${esc(a.name)}</b></span>` : '';
+}
+/* Tagespläne festhalten (13.12.2026): Für heute und die restlichen Tage der Woche wird der angezeigte Plan gespeichert. Ist ein Tag
+   vorbei, bleibt sein Eintrag stehen – die Engine nimmt vergangene Tage nur noch daraus (st.dayPlan), nie neu berechnet.
+   Ändert sich der Plan für heute oder später, ohne dass du etwas eingestellt hast, zeigt die Woche das als Hinweis. */
+let FRESH = false, PLANCHG = (() => { try { const c = JSON.parse(localStorage.getItem('tp-planchg') || 'null'); return c && c.date === today ? c : null; } catch (e) { return null; } })();
+const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { const c = JSON.parse(JSON.stringify(x)); delete c.matched; delete c.frozen; delete c.id; return c; });
+const daySum = ss => (ss || []).filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei';
+function keepDays() {
+  const user = FRESH; FRESH = false;
+  if (!PLAN || !S.setupDone || !canAuto()) return;
+  const wp = PLAN.weeks[curWeekIndex()]; if (!wp) return;
+  S.dayPlan = S.dayPlan || {}; ensureTs(); const now = new Date().toISOString(), chg = []; let n = 0;
+  wp.days.filter(d => d.date >= today).forEach(d => {
+    const nw = cleanSess(d.sessions), old = S.dayPlan[d.date];
+    if (old && JSON.stringify(old) === JSON.stringify(nw)) return;
+    n++;
+    if (old && !user && daySum(old) !== daySum(nw)) chg.push({ date: d.date, from: daySum(old), to: daySum(nw) });
+    S.dayPlan[d.date] = nw; S.ts['dayPlan/' + d.date] = now;
+  });
+  const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; S.ts['dayPlan/' + ak] = now; n++; }
+  const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
+  if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; S.ts['dayPlan/' + nk] = now; n++; }
+  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
+  if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
+  if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg', JSON.stringify(PLANCHG)); } catch (e) { } }
+}
+function planChgCard() {
+  if (!PLANCHG || !PLANCHG.items || !PLANCHG.items.length) return '';
+  return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. wegen erledigter oder verpasster Einheiten, Check-in oder Abgleich mit einem anderen Gerät</span>
+    <ul class="small">${PLANCHG.items.sort((a, b) => a.date < b.date ? -1 : 1).map(c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}</ul>
+    <button class="btn sm" data-act="planchgok">Verstanden</button></div>`;
 }
 /* kompakte Planübersicht je Woche, damit der Coach später Plan und Ist vergleichen kann */
 function logWeek() {
@@ -2545,8 +2624,8 @@ function viewWeek() {
       <div><div class="avail">${availChips(d)}</div>${ses || `<div class="empty">${d.rest ? 'Erholung' : d.past ? 'vorbei' : 'frei'}</div>`}${acts}${d.past && d.planned && !d.sessions.length && !(d.acts || []).length ? '' : ''}</div></div>`;
   }).join('');
   const goalLine = w.goal ? ` · ${esc(w.goal.name)}` : w.cGoal ? ` · ${esc(w.cGoal.name)} (C)` : '';
-  const unsynced = SA && STORE && !STORE.synced() ? `<div class="card warnsync"><strong>Noch nicht mit ${esc(STORE.label())} abgeglichen.</strong> Hier fehlen eventuell Check-ins, Entscheidungen und Änderungen von anderen Geräten. Automatische Abgleiche (intervals.icu) warten, bis der Stand geholt ist. <div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="storesync">Jetzt abgleichen</button></div></div>` : '';
-  return unsynced + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
+  const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
+  return unsynced + planChgCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
       <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
   ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
@@ -2833,8 +2912,8 @@ let PEND = null;
 function planSig(P) { const m = {}; if (P) P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= today) m[d.date] = d.sessions.map(x => [x.sport, x.title, x.min, x.tz || '', x.where || ''].join('/')).join(','); })); return m; }
 function settingChanged(reason, snap) {
   if (!S.setupDone || !PLAN || !snap) { save(); return; }
-  let cand = null; try { cand = E.planAll(plain(S), today, ACTS); } catch (e) { }
-  const a = planSig(PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
+  let cand = null, base = null; try { cand = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); base = E.planAll(Object.assign(JSON.parse(snap), { dayPlanFresh: true }), today, ACTS); } catch (e) { }
+  const a = planSig(base || PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
   const zk = p => ['ftp', 'lthr', 'hrMax', 'runThreshold'].map(k => String(p[k])).join('|'), zones = zk(JSON.parse(snap).profile) !== zk(S.profile);   // Watt-/Pulsvorgaben aller Einheiten
   if (cand && !ch.length && !zones) { save(); return; }
   PEND = { snap };
@@ -3430,7 +3509,7 @@ function viewSettings() {
   ${availTab === 'std' ? fWeek() : wk(W[availTab], availTab)}
   <p class="note">Rad-Vorlieben (Rolle, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
 }
-function setPath(path, val) { if (path === 'profile.currentHours') S.profile.hoursDate = today; const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
+function setPath(path, val) { if (path === 'profile.currentHours' && +val !== +S.profile.currentHours) S.profile.hoursDate = today;   // nur bei echter Änderung neu ansetzen const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
 function cmDefault() { return { hin: +S.commute.oneWayMin || 45, heim: +S.commute.oneWayMin || 45, leave: S.commute.leave || '07:00', back: S.commute.back || '16:30', quality: S.commute.heimQuality !== false }; }
 function baseArr(b) { return !b || b === 'days' ? S.days : getPath(b); }
 function getPath(path) { return path.split('.').reduce((o, k) => o == null ? o : o[k], S); }
@@ -3663,7 +3742,7 @@ function hintBox() {
     <ul>${hs.map(x => `<li class="${x.hi ? 'hi' : ''}">${esc(x.t)}</li>`).join('')}</ul></section>`;
 }
 function navBadge() { const a = document.querySelector('#nav a[href="#woche"]'); if (!a) return; const n = hints().filter(x => x.hi).length; a.querySelectorAll('.nb').forEach(x => x.remove()); if (n) { const b = document.createElement('span'); b.className = 'nb'; b.textContent = n; b.setAttribute('aria-label', n + ' Hinweise'); a.appendChild(b); } }
-function setEx(date, val) { S.exceptions = S.exceptions || {}; if (val) S.exceptions[date] = val; else delete S.exceptions[date]; const lim = E.addD(today, -14); for (const k of Object.keys(S.exceptions)) if (k < lim) delete S.exceptions[k]; save(); }
+function setEx(date, val) { S.exceptions = S.exceptions || {}; if (val) S.exceptions[date] = val; else delete S.exceptions[date]; const lim = E.addD(today, -14); for (const k of Object.keys(S.exceptions)) if (k < lim) delete S.exceptions[k]; saveFresh(); }
 
 /* ---------- Bibliothek ---------- */
 const CATS = ['VO2max', 'Schwelle', 'Sprint', 'Sweet Spot & Tempo', 'Ultra & Ausdauer', 'Grundlage & Erholung', 'Leistungstests Rad', 'Taper & Rennen'];
@@ -3830,7 +3909,7 @@ function altList(s) {
   return `<details class="alts"><summary>Alternativen aus der Bibliothek</summary><p class="small mut">Gleiche Kategorie zuerst – andere Kategorien setzen einen anderen Reiz.</p>
     <div class="pick">${ids.map(k => `<button class="btn sm" data-act="subset" data-date="${s.date}" data-id="${k}"><span>${esc(E.BIKE[k].t)}</span><span class="mut">${esc(E.LIB[k].cat)} · ${esc(LVLT[E.LIB[k].lvl] || '')}</span></button>`).join('')}</div></details>`;
 }
-function setSub(date, id) { S.subs = S.subs || {}; if (id) S.subs[date] = id; else delete S.subs[date]; const lim = E.addD(today, -14); for (const k of Object.keys(S.subs)) if (k < lim) delete S.subs[k]; save(); }
+function setSub(date, id) { S.subs = S.subs || {}; if (id) S.subs[date] = id; else delete S.subs[date]; const lim = E.addD(today, -14); for (const k of Object.keys(S.subs)) if (k < lim) delete S.subs[k]; saveFresh(); }
 
 /* ---------- Coach ---------- */
 const CI = [['sleep', 'Schlaf'], ['legs', 'Beine'], ['stress', 'Kopf & Alltag']];
@@ -4154,7 +4233,7 @@ document.addEventListener('click', e => {
   if (!a && b.dataset.sid) { openSession(b.dataset.sid); return; }
   if (a === 'prev') { wi--; route(); } else if (a === 'next') { wi++; route(); } else if (a === 'now') { wi = curWeekIndex(); route(); }
   else if (a === 'close') closeDlg();
-  else if (a === 'pendok') { PEND = null; closeDlg(); save(); route(true); toast('Plan angepasst'); }
+  else if (a === 'pendok') { PEND = null; closeDlg(); saveFresh(); route(true); toast('Plan angepasst'); }
   else if (a === 'pendno') closeDlg();
   else if (a === 'axlater') { closeDlg(); route(true); }
   else if (a === 'axextra') axExtra(b.dataset.id);
@@ -4190,6 +4269,7 @@ document.addEventListener('click', e => {
   else if (a === 'icupull42') icuSync({ loud: true, days: 42, refetch: true });
   else if (a === 'icuoff') { ICU = {}; icuSave(); route(true); toast('intervals.icu getrennt – Zugangsdaten auf diesem Gerät gelöscht'); }
   else if (a === 'storechoose') chooseStore(b.dataset.k);
+  else if (a === 'planchgok') { PLANCHG = null; try { localStorage.removeItem('tp-planchg'); } catch (e) { } route(true); }
   else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
   else if (a === 'storechange') { if (STORE) { STORE.reset(); location.hash = '#speicher'; route(); } }
   else if (a === 'restoreok') doRestore();
@@ -4212,9 +4292,9 @@ document.addEventListener('click', e => {
     const o = $('#tK').selectedOptions[0]; const m = Math.round(+$('#tM').value);
     if (!(m >= 10)) { toast('Bitte die Dauer angeben.'); return; }
     S.termine = (S.termine || []).filter(t => t.date >= E.addD(today, -21)).concat([{ id: 't' + Date.now().toString(36), date: b.dataset.date, kind: o.value, sport: o.dataset.s, title: $('#tN').value.trim().slice(0, 60), min: m, int: o.value === 'test' ? 'hart' : $('#tI').value }]);
-    save(); openDayAdj(b.dataset.date); route(true); toast('Termin eingetragen, Woche neu geplant');
+    saveFresh(); openDayAdj(b.dataset.date); route(true); toast('Termin eingetragen, Woche neu geplant');
   }
-  else if (a === 'tdel') { S.termine = (S.termine || []).filter(t => t.id !== b.dataset.id); save(); closeDlg(); route(true); toast('Termin entfernt'); }
+  else if (a === 'tdel') { S.termine = (S.termine || []).filter(t => t.id !== b.dataset.id); saveFresh(); closeDlg(); route(true); toast('Termin entfernt'); }
   else if (a === 'speak') { if (!tts) return; if (ttsOn) { try { tts.stop(); } catch (e) { } return; } const txt = hints().map(x => x.t).join(' '); tts.speak(txt.slice(0, 1900), { language: 'de' }).catch(e => { if (e && e.code === 'not_granted') { tts = null; route(true); } }); }
   else if (a === 'askhints') { const txt = hints().map(x => '- ' + x.t).join('\n'); location.hash = 'coach'; setTimeout(() => askCoach('Die App zeigt mir diese Hinweise:\n' + txt + '\nWas soll ich konkret tun?'), 50); }
   else if (a === 'exset') { const k = b.dataset.k, d = b.dataset.date; const cur = Object.assign({}, (S.exceptions || {})[d] || {}); delete cur.rest; delete cur.max; setEx(d, k === 'rest' ? { rest: true } : Object.assign(cur, { [k]: true })); closeDlg(); route(true); toast('Tag angepasst, Woche neu geplant'); }
@@ -4228,7 +4308,7 @@ document.addEventListener('click', e => {
   else if (a === 'evalapply') evalApply(b);
   else if (a === 'libtermin') libTerminDialog(b.dataset.id);
   else if (a === 'libtadd') { const d = $('#ltD').value; if (!d || d < today) { toast('Bitte ein Datum ab heute wählen.'); return; } const id = b.dataset.id, T = E.RUNTEST[id] || E.BIKE[id];
-    S.termine = (S.termine || []).concat([{ id: 't' + Date.now().toString(36), date: d, kind: 'test', sport: b.dataset.s, title: T.t, min: T.min, int: 'hart', lib: id }]); save(); closeDlg(); toast('Test eingetragen, Plan angepasst'); }
+    S.termine = (S.termine || []).concat([{ id: 't' + Date.now().toString(36), date: d, kind: 'test', sport: b.dataset.s, title: T.t, min: T.min, int: 'hart', lib: id }]); saveFresh(); closeDlg(); toast('Test eingetragen, Plan angepasst'); }
   else if (a === 'libzwo') { const s = E.libPreview(b.dataset.id); s.date = 'Bibliothek'; const n = E.safeName(s.title).replace(/×/g, 'x') + '.zwo'; download(n.replace(/\.zwo$/, '.zip'), E.zip([{ name: n, data: E.toZwo(s) }])); }
   else if (a === 'libjump') { e.preventDefault(); const el = document.getElementById('lib-' + b.dataset.c.replace(/\W+/g, '')); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
   else if (a === 'subset') { setSub(b.dataset.date, b.dataset.id); closeDlg(); route(true); const sid = E.subVal(b.dataset.id).id; toast('Eingeplant: ' + (E.BIKE[sid] || E.RUN[sid]).t + (b.dataset.id.endsWith(':lauf') ? ' statt Lauf' : '')); }
@@ -4286,6 +4366,9 @@ function flash(el) { const l = el.closest('label'); if (!l) return; l.classList.
 document.addEventListener('keydown', e => { if (e.target && e.target.id === 'chatIn' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); const v = e.target.value; e.target.value = ''; askCoach(v); return; } if (e.key === 'Escape') closeDlg(); if ($('#dlg').classList.contains('open')) return; if (location.hash === '#woche' || location.hash === '') { if (e.key === 'ArrowLeft' && e.target === document.body) { wi--; route(); } if (e.key === 'ArrowRight' && e.target === document.body) { wi++; route(); } } });
 window.addEventListener('hashchange', route);
 if (SA) document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && STORE && STORE.kind() && STORE.kind() !== 'browser') STORE.syncNow().then(() => route(true)); });
+/* Google gibt im Browser ohne eigenen Server kein Zugriffsrecht im Hintergrund – nur nach einer Nutzeraktion. Deshalb startet die erste
+   Berührung irgendwo in der App den Abgleich, falls er noch aussteht (das Recht gilt danach rund eine Stunde, auch nach Neustart). */
+if (SA) document.addEventListener('click', e => { if (!STORE || STORE.synced() || !STORE.kind() || STORE.kind() === 'browser') return; if (e.target.closest && (e.target.closest('#sync') || e.target.closest('[data-act=storesync]'))) return; STORE.syncNow().then(() => route(true)); }, true);
 
 loadLocal(); if (SA) initSA(); replan(); wi = curWeekIndex(); route(); connect();
 }
