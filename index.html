@@ -154,7 +154,13 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 /* Kalender, Schlüsseleinheit, Fortschritt */
 .star{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--acc);border-radius:6px;padding:1px 6px;margin-right:4px}
 .ses.wkkey{border:2px solid var(--acc)}
-.ses.isdone .d::after{content:" ✓";color:var(--run)}
+:root{--stok:#2f9e44;--stdev:#e67700;--stmiss:#d83b2b}
+.ses.st-ok{border:2px solid var(--stok)}.ses.st-dev{border:2px solid var(--stdev)}.ses.st-miss{border:2px solid var(--stmiss)}
+.ses .sti{display:block;text-align:right;font-size:18px;line-height:1.1;font-family:inherit}
+.st-ok .sti,.ses .dn.st-ok,b.st-ok{color:var(--stok)}.st-dev .sti,.ses .dn.st-dev,b.st-dev{color:var(--stdev)}.st-miss .sti,.ses .dn.st-miss,b.st-miss{color:var(--stmiss)}
+.ses.st-miss .t{text-decoration:line-through;text-decoration-color:var(--stmiss)}
+.chip.st-ok{box-shadow:inset 0 0 0 2px var(--stok)}.chip.st-dev{box-shadow:inset 0 0 0 2px var(--stdev)}.chip.st-miss{box-shadow:inset 0 0 0 2px var(--stmiss)}
+.donebox.st-ok{border-left:4px solid var(--stok)}.donebox.st-dev{border-color:var(--stdev);border-left:4px solid var(--stdev);background:color-mix(in srgb,var(--stdev) 10%,var(--card))}.donebox.st-miss{border-color:var(--stmiss);border-left:4px solid var(--stmiss);background:color-mix(in srgb,var(--stmiss) 10%,var(--card));padding:10px 12px;border-radius:10px}
 .ses .dn{display:block;font-size:13px;font-weight:700;color:var(--run);margin-top:2px}
 .chip.isdone{background:color-mix(in srgb,var(--c) 32%,transparent)}
 .donebox{border:1px solid color-mix(in srgb,var(--run) 50%,var(--line));background:color-mix(in srgb,var(--run) 10%,transparent);border-radius:10px;padding:8px 12px;margin:8px 0}
@@ -1568,6 +1574,23 @@ function runPlan(st, today, actsAll, hist, tf) {
   return { season, weeks, proj, adjHours: anc ? null : rh, reanchored: !!sopt.reanchored, reanchor: sopt.reanchor || null, compliance: lastBike, profileUsed: st2.profile };
 }
 /* Laufende Woche: was schon war, bleibt stehen; verpasste Schlüsseleinheiten werden – wenn mit Erholung vereinbar – nachgeholt. */
+/* Bewertung einer geplanten Einheit (13.12.2026, Ollis Wunsch): 'ok' = im Ziel, 'dev' = gemacht, aber außerhalb der Toleranz,
+   'miss' = Tag vorbei, nicht gemacht. Toleranz wie in gängigen Trainingsplattformen: 80–120 % des geplanten TSS (bei Kraft oder
+   unzuverlässigen Daten: Dauer). Rad-Schlüsseleinheiten zusätzlich nach Intensität: IF mehr als 0,05 unter bzw. 0,08 über dem
+   Ziel verfehlt den Reiz (Trainerpraxis). */
+function compliance(s, a, date, today) {
+  if (!s || s.sport === 'event' || !s.min) return null;
+  if (!a) return date < today ? { st: 'miss', txt: 'nicht gemacht' } : null;
+  const useTss = s.sport !== 'kraft' && s.tss > 0 && a.tss > 0 && !a.unreliable;
+  const r = useTss ? a.tss / s.tss : (a.dur / 60) / s.min, pct = Math.round(r * 100), why = [];
+  if (r < .8) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r < .5 ? ' – deutlich zu wenig' : ' – zu wenig'));
+  else if (r > 1.2) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r > 1.5 ? ' – deutlich zu viel' : ' – mehr als geplant'));
+  if (s.key && s.sport === 'rad' && s.IF && a.IF && !a.unreliable) {
+    if (a.IF < s.IF - .05) why.push('Intensität zu niedrig (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ') – der Reiz der Schlüsseleinheit fehlt');
+    else if (a.IF > s.IF + .08) why.push('deutlich härter als geplant (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ')');
+  }
+  return why.length ? { st: 'dev', pct, txt: why.join('; ') } : { st: 'ok', pct, txt: 'im Ziel (' + pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + ')' };
+}
 /* Stand der Planungslogik: ändert sich die Logik, werden gespeicherte KÜNFTIGE Tage einmal neu geplant (vergangene nie). Bei
    Planungsänderungen hochzählen. */
 const PLANVER = '2026-12-13c';
@@ -1810,7 +1833,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { compliance, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2270,7 +2293,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '13.12.2026 c';
+const APP_VERSION = '13.12.2026 d';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2636,9 +2659,9 @@ function viewWeek() {
   const pct = (a) => t.endu + t.kraft ? (a / (t.endu + t.kraft) * 100).toFixed(1) : 0;
   const days = wp.days.map(d => {
     const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" data-aid="${esc(a.id)}">${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
-    const ses = d.sessions.map(s => `<button class="ses sp-${s.sport}${s.weekKey ? ' wkkey' : ''}${s.matched ? ' isdone' : ''}" data-sid="${esc(s.id)}"><span class="bar"></span><span>${s.weekKey ? '<span class="star">★ Schlüsseleinheit</span> ' : ''}<span class="t">${esc(s.title)}</span>
-      <span class="m"> · ${s.sport === 'event' ? 'Saisonziel' : tzText(s, d) + (s.where ? ' · ' + (WHERE[s.where] || '') : '') + (s.tss ? ' · ' + s.tss + ' TSS' : '')}</span>${s.matched ? doneLine(s) : ''}${profSvg(s, 'prof')}</span>
-      <span class="d">${s.min ? H(s.min) : ''}</span></button>`).join('');
+    const ses = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="ses sp-${s.sport}${s.weekKey ? ' wkkey' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" ${c ? `aria-label="${esc(s.title)}: ${c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht'}"` : ''}><span class="bar"></span><span>${s.weekKey ? '<span class="star">★ Schlüsseleinheit</span> ' : ''}<span class="t">${esc(s.title)}</span>
+      <span class="m"> · ${s.sport === 'event' ? 'Saisonziel' : tzText(s, d) + (s.where ? ' · ' + (WHERE[s.where] || '') : '') + (s.tss ? ' · ' + s.tss + ' TSS' : '')}</span>${s.matched || (c && c.st === 'miss') ? doneLine(s, c) : ''}${profSvg(s, 'prof')}</span>
+      <span class="d">${s.min ? H(s.min) : ''}${c ? `<span class="sti st-${c.st}" aria-hidden="true">${CMPI[c.st]}</span>` : ''}</span></button>`; }).join('');
     return `<div class="day${d.past ? ' past' : ''}${d.date === today ? ' today' : ''}"><div class="dlab"><span class="num">${E.DOW[d.d]}</span><span class="small mut">${dfmt(d.date)}</span>${d.date === today ? '<span class="tbadge">Heute</span>' : ''}${!d.past && !d.event ? `<button class="adj" data-act="dayadj" data-date="${d.date}">Tag anpassen</button>` : ''}</div>
       <div><div class="avail">${availChips(d)}</div>${ses || `<div class="empty">${d.rest ? 'Erholung' : d.past ? 'vorbei' : 'frei'}</div>`}${acts}${d.past && d.planned && !d.sessions.length && !(d.acts || []).length ? '' : ''}</div></div>`;
   }).join('');
@@ -2783,16 +2806,22 @@ function openSession(id) {
 /* ---------- Erledigt ---------- */
 /* Laufschritt: Puls fett als Vorgabe, Tempo klein als Richtwert im Flachen */
 function runRow(x) { const h = E.runHr(x, S.profile), p = E.runPace(x); return `<div><b>${fmtD(x[0])}</b><span>${esc(x[2])}${h && p ? `<br><span class="small mut">flach ≈ ${esc(p)}</span>` : ''}</span><b>${h ? h[0] + '–' + h[1] + ' bpm' : esc(x[1])}</b></div>`; }
-function doneLine(s) { const a = ACTS.find(x => x.id === s.matched); return a ? `<span class="dn">✓ erledigt ${H(a.dur / 60)} h · ${a.tss} TSS${a.manual ? ' · manuell' : ''}</span>` : ''; }
+/* Ampel je Einheit: ✓ grün im Ziel, (✓) orange abweichend, ✗ rot nicht gemacht */
+const CMPI = { ok: '✓', dev: '(✓)', miss: '✗' };
+function cmpOf(s, date) { const a = s.matched ? ACTS.find(x => x.id === s.matched) : null; return E.compliance(s, a, date || s.date, today); }
+function doneLine(s, c) { const a = ACTS.find(x => x.id === s.matched);
+  if (c && c.st === 'miss') return `<span class="dn st-miss">✗ nicht gemacht</span>`;
+  return a ? `<span class="dn st-${c ? c.st : 'ok'}">${c && c.st === 'dev' ? '(✓) gemacht, aber abweichend: ' + esc(c.txt) : '✓ erledigt'} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.manual ? ' · manuell' : ''}</span>` : ''; }
 function doneBox(s) {
   if (s.sport === 'event') return '';
   if (s.matched) {
     const a = ACTS.find(x => x.id === s.matched); if (!a) return '';
-    return `<div class="donebox"><p><strong>✓ Erledigt</strong>${a.manual ? ' (manuell erfasst)' : ''}: ${H(a.dur / 60)} h statt ${H(s.min)} h · ${a.tss} TSS statt ${s.tss}${a.IF ? ' · IF ' + a.IF.toFixed(2) + (s.IF ? ' statt ' + s.IF.toFixed(2) : '') : ''}</p>
+    const c = cmpOf(s, s.date || today);
+    return `<div class="donebox${c ? ' st-' + c.st : ''}"><p><strong>${c && c.st === 'dev' ? '(✓) Gemacht, aber abweichend' : '✓ Erledigt – im Ziel'}</strong>${a.manual ? ' (manuell erfasst)' : ''}${c && c.st === 'dev' ? ' – ' + esc(c.txt) : ''}: ${H(a.dur / 60)} h statt ${H(s.min)} h · ${a.tss} TSS statt ${s.tss}${a.IF ? ' · IF ' + a.IF.toFixed(2) + (s.IF ? ' statt ' + s.IF.toFixed(2) : '') : ''}</p>
       <div class="row">${a.manual ? `<button class="btn sm" data-act="doneedit" data-sid="${esc(s.id)}">Werte ändern</button><button class="btn sm" data-act="doneundo" data-id="${esc(a.id)}">Nicht erledigt</button>` : `<button class="btn sm" data-aid="${esc(a.id)}">Auswertung</button>`}</div></div>`;
   }
   if (s.date > today) return '';
-  return `<div class="row"><button class="btn pri" data-act="donemark" data-sid="${esc(s.id)}">✓ Als erledigt markieren</button></div>`;
+  return `${s.date < today ? '<p class="donebox st-miss"><strong>✗ Nicht gemacht</strong> – falls doch, trag es hier nach.</p>' : ''}<div class="row"><button class="btn pri" data-act="donemark" data-sid="${esc(s.id)}">✓ Als erledigt markieren</button></div>`;
 }
 function doneDialog(s) {
   const a = s.matched ? ACTS.find(x => x.id === s.matched) : null, ex = E.expectOf(s, S);
@@ -3550,7 +3579,7 @@ function viewCal() {
     const cells = [0, 1, 2, 3, 4, 5, 6].map(k => {
       const date = E.addD(ws, k), d = dayMap[date] || { date, d: k, sessions: [], acts: null, past: date < today, rest: false };
       const inM = date >= first && date <= last;
-      const chips = d.sessions.map(s => `<button class="chip sp-${s.sport}${s.weekKey ? ' key' : ''}${s.matched ? ' isdone' : ''}" data-sid="${esc(s.id)}" title="${esc(s.title)}"><span class="cl">${s.matched ? '✓' : ''}${s.weekKey ? '★' : ''}${s.sport === 'rad' ? 'R' : s.sport === 'lauf' ? 'L' : s.sport === 'kraft' ? 'K' : '🏁'}</span><span class="ct">${esc(shortT(s))}</span><span class="cm">${s.min ? H(s.min) : ''}</span></button>`).join('');
+      const chips = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="chip sp-${s.sport}${s.weekKey ? ' key' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" title="${esc(s.title)}${c ? ' – ' + (c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht') : ''}"><span class="cl">${c ? `<b class="st-${c.st}">${CMPI[c.st]}</b> ` : ''}${s.weekKey ? '★' : ''}${s.sport === 'rad' ? 'R' : s.sport === 'lauf' ? 'L' : s.sport === 'kraft' ? 'K' : '🏁'}</span><span class="ct">${esc(shortT(s))}</span><span class="cm">${s.min ? H(s.min) : ''}</span></button>`; }).join('');
       const al = d.acts || actsBy[date] || [];
       if (inM) { planMin += d.sessions.filter(x => x.sport === 'rad').reduce((a, x) => a + (x.min || 0), 0); planOth += d.sessions.filter(x => x.sport === 'lauf' || x.sport === 'kraft').reduce((a, x) => a + (x.min || 0), 0); doneMin += al.filter(a => a.sport === 'rad').reduce((a, x) => a + x.dur / 60, 0); }
       const acts = al.filter(a => !a.plan).map(a => `<button class="chip done" data-aid="${esc(a.id)}"><span class="cl">✓</span><span class="ct">${SPN[a.sport] || ''}</span><span class="cm">${H(a.dur / 60)}</span></button>`).join('');
@@ -3561,7 +3590,7 @@ function viewCal() {
     rows += `<div class="cw"><div class="cwl ${ph ? 'ph-' + ph.c : ''}"><b>KW ${kw(ws)}</b>${wp ? `<span>${ph.n}</span><span class="mut">${KIND[wp.week.kind] || ''}</span><span class="mut">${H(wp.totals.bike)} h Rad / ${H(wp.totals.run + wp.totals.kraft)} h Sonst.</span>` : '<span class="mut">ohne Plan</span>'}</div><div class="cg">${cells}</div></div>`;
   }
   return `<div class="calnav"><button class="btn" data-act="calprev" aria-label="Vorheriger Monat">‹</button><h1>${MONL[mo]} ${y}</h1><button class="btn" data-act="calnext" aria-label="Nächster Monat">›</button>${calOff ? '<button class="btn sm" data-act="calnow">Heute</button>' : ''}</div>
-  <div class="mut small" style="margin:-4px 0 10px">Geplant ${H(planMin)} h Rad / ${H(planOth)} h Sonstiges${doneMin ? ` · Rad erledigt ${H(doneMin)} h` : ''} · ★ = Schlüsseleinheit der Woche · ✓ = erledigt</div>
+  <div class="mut small" style="margin:-4px 0 10px">Geplant ${H(planMin)} h Rad / ${H(planOth)} h Sonstiges${doneMin ? ` · Rad erledigt ${H(doneMin)} h` : ''} · ★ = Schlüsseleinheit der Woche · <b class="st-ok">✓</b> im Ziel · <b class="st-dev">(✓)</b> abweichend · <b class="st-miss">✗</b> nicht gemacht</div>
   <div class="legend">${Object.keys(E.PHASE).map(k => `<span class="tag ph-${E.PHASE[k].c}">${E.PHASE[k].n}</span>`).join('')}<span class="tag sp-rad">R Rad</span><span class="tag sp-lauf">L Lauf</span><span class="tag sp-kraft">K Kraft</span></div>
   <div class="cal"><div class="cw chead"><div></div><div class="cg">${head}</div></div>${rows}</div>
   <details class="card planrules"><summary><strong>So plant die App</strong> – wie die Workouts zustande kommen</summary>${planRulesHtml()}</details>`;
