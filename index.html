@@ -1575,7 +1575,7 @@ function runPlan(st, today, actsAll, hist, tf) {
 }
 /* Laufende Woche: was schon war, bleibt stehen; verpasste Schlüsseleinheiten werden – wenn mit Erholung vereinbar – nachgeholt. */
 /* Bewertung einer geplanten Einheit (13.12.2026, Ollis Wunsch): 'ok' = im Ziel, 'dev' = gemacht, aber außerhalb der Toleranz,
-   'miss' = Tag vorbei, nicht gemacht. Toleranz wie in gängigen Trainingsplattformen: 80–120 % des geplanten TSS (bei Kraft oder
+   'miss' = Tag vorbei, nicht gemacht. Toleranz 75–125 % des geplanten TSS (Ollis Entscheidung: draußen sind solche Abweichungen normal; Plattformen nutzen 80–120 %) (bei Kraft oder
    unzuverlässigen Daten: Dauer). Rad-Schlüsseleinheiten zusätzlich nach Intensität: IF mehr als 0,05 unter bzw. 0,08 über dem
    Ziel verfehlt den Reiz (Trainerpraxis). */
 function compliance(s, a, date, today) {
@@ -1583,8 +1583,8 @@ function compliance(s, a, date, today) {
   if (!a) return date < today ? { st: 'miss', txt: 'nicht gemacht' } : null;
   const useTss = s.sport !== 'kraft' && s.tss > 0 && a.tss > 0 && !a.unreliable;
   const r = useTss ? a.tss / s.tss : (a.dur / 60) / s.min, pct = Math.round(r * 100), why = [];
-  if (r < .8) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r < .5 ? ' – deutlich zu wenig' : ' – zu wenig'));
-  else if (r > 1.2) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r > 1.5 ? ' – deutlich zu viel' : ' – mehr als geplant'));
+  if (r < .75) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r < .5 ? ' – deutlich zu wenig' : ' – zu wenig'));
+  else if (r > 1.25) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r > 1.5 ? ' – deutlich zu viel' : ' – mehr als geplant'));
   if (s.key && s.sport === 'rad' && s.IF && a.IF && !a.unreliable) {
     if (a.IF < s.IF - .05) why.push('Intensität zu niedrig (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ') – der Reiz der Schlüsseleinheit fehlt');
     else if (a.IF > s.IF + .08) why.push('deutlich härter als geplant (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ')');
@@ -2293,7 +2293,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '13.12.2026 d';
+const APP_VERSION = '13.12.2026 e';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
