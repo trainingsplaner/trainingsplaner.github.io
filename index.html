@@ -210,6 +210,7 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .libd[open]>summary{border-bottom:1px solid var(--line);margin-bottom:8px}.libbody>p:first-child{margin-top:0}
 .libt{gap:6px 10px}.libt h3{flex:1 1 9em;min-width:0;margin:0}.libt .lv{flex:0 0 auto}
 .warnsync{border-left:4px solid var(--acc);margin-bottom:14px}
+.more.must{border-left:4px solid #d83b2b}.tag.mustt{background:#d83b2b;color:#fff}
 .syncbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
 .libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
@@ -1035,7 +1036,9 @@ function planWeek(st, w, today, ctx) {
       add(D(bestS.d), bestS.sl, mkStrength(sKind, P.focus || {}, { where: 'drinnen', roleWhy: 'An einem Ruhetag oder zusammen mit höchstens einer kurzen lockeren Einheit – nie am Tag einer Schlüsseleinheit oder davor, nie an Pendeltagen. Kommt eine lockere Einheit dazu: Kraft zuerst, das schützt den Kraftzuwachs (Eddens et al. 2018).' }, w.i + sDays.length));
       sDays.push(bestS.d);
     } };
-    placeStrength(Math.min(1, S));
+    // Laufende Woche mit schon geplanter Kraft: die übrige ist die 2. Einheit – erst nach dem Radumfang und nur, wo sie nichts verdrängt
+    // (Fehler bis 13.12.2026: verpasste Kraft vom Vortag kam als „1. Kraft“ vor den Radumfang und kürzte die Rolle auf 60 min)
+    if (!(ctx.pastKraft > 0)) placeStrength(Math.min(1, S));
     // ---------- 5. Läufe – Ergänzung: nicht an Krafttagen und möglichst nicht an Pendeltagen, damit der Radumfang nicht leidet; lockere Grundlage kann als Koppel danach kommen ----------
     let R = +P.runsPerWeek || 0;
     if (w.kind === 'taper') R = Math.max(1, R - 1);
@@ -1121,7 +1124,7 @@ function planWeek(st, w, today, ctx) {
         for (const sl of x.slots) {
           if (sl.sports.includes('rad') || !canAdd(x, sl, { sport: 'rad' })) continue;
           const indoor = sl.where === 'rolle';
-          const cap = Math.min(free(sl), room, indoor ? Math.min(P.maxIndoor, 90) : 999, has(x, 'kraft') ? KR_RIDE : 999);
+          const cap = Math.min(free(sl), room, indoor ? (+P.maxIndoor || 90) : 999, has(x, 'kraft') ? KR_RIDE : 999);   // Rolle bis zu deinem Rollen-Maximum (vorher fest 90 min)
           if (cap < 45) continue;
           let sc = 10 + (outdoorOk(sl) ? 2 : 0);
           if (x.role === 'preT') sc -= 5;
@@ -1543,6 +1546,18 @@ function runPlan(st, today, actsAll, hist, tf) {
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
   weeks.forEach(wp => { wp.notes = [...new Set(wp.notes || [])]; });
+  // Muss oder Empfehlung? Fehlt die lange Fahrt (oder ist sie deutlich zu kurz) schon die zweite Woche in Folge, ist sie ein Muss.
+  // Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über Wochen (Trainerpraxis).
+  const longOk = (ws, l) => (actsAll || []).some(a => a.sport === 'rad' && a.date >= ws && a.date < addD(ws, 7) && (+a.dur || 0) >= l * 60 * .75);
+  weeks.slice(0, 2).forEach((wp, i) => {
+    const it = wp.more && wp.more.items.find(x => x.kind === 'max'); if (!it) return;
+    const l = longMin(st2, wp.week); let streak = 0;
+    if (i === 1) { const cur = weeks[0].days.flatMap(d => d.sessions).find(x => x.longRide && !x.b2b); if (cur && cur.min >= l * .75) { it.must = false; } else streak = 1; }
+    if (it.must !== false) for (let k = 1; k <= 4; k++) { const ws = addD(wp.week.start, -7 * (k + i)); if (ws < addD(today, -35)) break; if (longOk(ws, l)) break; streak++; }
+    it.must = streak >= 1;
+    it.why += it.must ? ` MUSS: Das ist schon die ${streak + 1}. Woche in Folge ohne passende lange Ausfahrt. Für dein Ultra-Ziel ist sie der wichtigste Reiz – fällt sie weiter aus, stagniert die Ausdauer auf langen Strecken. Bitte ein Fenster von mindestens ${fmtH(l)} h freihalten (draußen; notfalls Rolle plus Rest draußen). ${REF.praxis}`
+      : ` Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über die Wochen. Fällt sie auch nächste Woche aus, wird sie zum Muss. ${REF.praxis}`;
+  });
   applySubs(weeks, st2);
   attachActs(weeks, actsAll);
   if ((actsAll || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
@@ -1553,6 +1568,9 @@ function runPlan(st, today, actsAll, hist, tf) {
   return { season, weeks, proj, adjHours: anc ? null : rh, reanchored: !!sopt.reanchored, reanchor: sopt.reanchor || null, compliance: lastBike, profileUsed: st2.profile };
 }
 /* Laufende Woche: was schon war, bleibt stehen; verpasste Schlüsseleinheiten werden – wenn mit Erholung vereinbar – nachgeholt. */
+/* Stand der Planungslogik: ändert sich die Logik, werden gespeicherte KÜNFTIGE Tage einmal neu geplant (vergangene nie). Bei
+   Planungsänderungen hochzählen. */
+const PLANVER = '2026-12-13c';
 function planCurrentWeek(st, w, today, ctx, acts) {
   const full = planWeek(st, w, w.start, {});
   const keysAll = keyList(w, st);
@@ -1599,7 +1617,7 @@ function planCurrentWeek(st, w, today, ctx, acts) {
   // nur Abweichungen seit der letzten gespeicherten Planung zählen – Verpasstes, das schon eingeplant ist, löst nicht jeden Tag neu aus
   const at = frozen['at:' + w.start] || '', since = dd => addD(w.start, dd) >= at;
   const unplannedHard = pastHard.some(dd => since(dd) && !plannedHard(dd));
-  const keepFuture = !st.dayPlanFresh && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
+  const keepFuture = !st.dayPlanFresh && frozen['v:' + w.start] === PLANVER && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
     && !ctx.noQToday && !ctx.fatigueUntil && !ctx.lightUntil;
   if (keepFuture) {
     futureDays.forEach(d => { d.sessions = frozen[d.date].map(x => Object.assign(JSON.parse(JSON.stringify(x)), { id: 's' + (++SID), date: d.date })); d.kept = true; });
@@ -1792,7 +1810,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2252,7 +2270,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '13.12.2026 b';
+const APP_VERSION = '13.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2535,10 +2553,11 @@ function keepDays() {
     if (old && !user && daySum(old) !== daySum(nw)) chg.push({ date: d.date, from: daySum(old), to: daySum(nw) });
     S.dayPlan[d.date] = nw; S.ts['dayPlan/' + d.date] = now;
   });
+  const vk = 'v:' + wp.week.start; if (S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; S.ts['dayPlan/' + vk] = now; n++; }
   const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; S.ts['dayPlan/' + ak] = now; n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
   if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; S.ts['dayPlan/' + nk] = now; n++; }
-  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
+  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
   if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg', JSON.stringify(PLANCHG)); } catch (e) { } }
 }
@@ -2969,7 +2988,7 @@ function planRulesHtml() {
   const R = E.REF, q = t => esc(t);
   return `<ol class="refs rules">
     <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt den „gut vertragenen Umfang“ unter Einstellungen an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
-    <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre.</li>
+    <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre – als <strong>Empfehlung</strong> oder, wenn die lange Ausfahrt schon die zweite Woche in Folge fehlt, als <strong>Muss</strong> (Trainerpraxis: einmal ausfallen ist unkritisch, auf Dauer bremst es die Ausdauer). Auf der Rolle plant sie bis zu deinem Rollen-Maximum. Fällt eine Krafteinheit aus, wird sie nicht auf Kosten des Radumfangs nachgeholt.</li>
     <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen harten Einheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – erste Krafteinheit:</strong> an einem Ruhetag oder zusammen mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie an oder vor Schlüsseleinheit, Test oder langer Fahrt, nie an Pendeltagen. <span class="mut">${q(R.kraft)}</span></li>
@@ -3677,8 +3696,9 @@ function moreBox(m) {
   const day = dt => E.DOW[(E.pD(dt).getDay() + 6) % 7] + ' ' + dfmt(dt);
   const btn = x => x.kind === 'max' ? `<button class="btn sm pri" data-act="moreok" data-k="max" data-date="${x.date}" data-v="${x.value}">${day(x.date)}: bis ${H(x.value)} h draußen freihalten</button>`
     : x.kind === 'heim' ? `<button class="btn sm pri" data-act="moreok" data-k="heim" data-date="${x.date}" data-v="${x.value}">${day(x.date)}: Heimweg bis ${H(x.value)} h</button>` : '';
-  return `<div class="more"><strong>Hier wäre mehr Zeit sinnvoll</strong>
-    ${m.items.map(x => `<div class="moreit"><p class="small">${esc(x.why)}</p>${btn(x)}</div>`).join('')}
+  const must = m.items.some(x => x.must);
+  return `<div class="more${must ? ' must' : ''}"><strong>${must ? 'Hier MUSS mehr Zeit her' : 'Hier wäre mehr Zeit sinnvoll'}</strong>
+    ${m.items.map(x => `<div class="moreit"><span class="tag ${x.must ? 'mustt' : ''}">${x.must ? 'Muss – für deinen Fortschritt' : x.kind === 'info' ? 'Info' : 'Empfehlung'}</span><p class="small">${esc(x.why)}</p>${btn(x)}</div>`).join('')}
     <p class="small mut">Nur Vorschläge: Ohne die Zeit plant die App mit dem, was da ist. Dauerhaft änderst du das unter <a href="#verfuegbarkeit">Verfügbarkeit</a> (z. B. „Heimweg höchstens“).</p></div>`;
 }
 /* ---------- Tag anpassen ---------- */
@@ -3728,7 +3748,7 @@ function hints() {
   else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber unauffällig – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne unauffälligen Check-in hat die App Schlüsseleinheiten verschoben – mit einem unauffälligen Check-in (kein Wert unter 3) bleibt der Plan stehen.` });
   const wp = PLAN.weeks[curWeekIndex()];
   if (wp) wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
-  [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push({ hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
+  [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push(x.more.items.some(it => it.must) ? { hi: true, t: `${i ? 'Nächste' : 'Diese'} Woche MUSS mehr Zeit her: die lange Ausfahrt fehlt die zweite Woche in Folge – Details im Kasten unter der Wochenbegründung.` } : { hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
   if (PLAN.eftp && PLAN.eftp.conf && PLAN.eftp.conf.v > +S.profile.ftp * 1.03) out.push({ hi: false, t: `Eine bestätigte Maximalleistung deutet auf eine FTP von ${PLAN.eftp.conf.v} W hin (eingestellt: ${S.profile.ftp} W). Prüfen unter Coach & Analyse.` });
   const last = ACTS.map(a => a.date).sort().pop();
   if (last && E.diffDays(last, today) >= 7) out.push({ hi: false, t: `Seit ${E.diffDays(last, today)} Tagen keine Aktivität hochgeladen – ohne FIT-Dateien rechnet die App mit dem Plan statt mit dem, was du gefahren bist.` });
