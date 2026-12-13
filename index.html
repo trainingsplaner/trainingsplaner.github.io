@@ -2252,7 +2252,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '13.12.2026 a';
+const APP_VERSION = '13.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3509,7 +3509,7 @@ function viewSettings() {
   ${availTab === 'std' ? fWeek() : wk(W[availTab], availTab)}
   <p class="note">Rad-Vorlieben (Rolle, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
 }
-function setPath(path, val) { if (path === 'profile.currentHours' && +val !== +S.profile.currentHours) S.profile.hoursDate = today;   // nur bei echter Änderung neu ansetzen const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
+function setPath(path, val) { if (path === 'profile.currentHours' && +val !== +S.profile.currentHours) S.profile.hoursDate = today; /* nur bei echter Änderung neu ansetzen */ const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
 function cmDefault() { return { hin: +S.commute.oneWayMin || 45, heim: +S.commute.oneWayMin || 45, leave: S.commute.leave || '07:00', back: S.commute.back || '16:30', quality: S.commute.heimQuality !== false }; }
 function baseArr(b) { return !b || b === 'days' ? S.days : getPath(b); }
 function getPath(path) { return path.split('.').reduce((o, k) => o == null ? o : o[k], S); }
