@@ -750,11 +750,12 @@ function withExt(h, m) {
     why: h.why + ` Den Heimweg um ${m} min verlängern: Umweg draußen oder danach direkt auf die Rolle. Du bist ohnehin auf dem Rad – so entsteht der Wochenumfang ohne zusätzlichen Termin.` });
 }
 /* 14.12.2026: Text passte nicht zum Wattfenster (55–68 % FTP ist Grundlage Z2, nicht Z1) */
-const PREQ_WHY = 'Locker bleiben, unteres Ende der Grundlage (Z2) – morgen ist Schlüsseltag.';
+const PREQ_WHY = 'Locker bleiben, morgen ist Schlüsseltag.';   /* ohne Zone: am Vortag kann es Pendeln (Z2) oder Kurbeln (Z1) sein – die Zone steht an der Einheit */
 function mergeRides(weeks, today) {
   weeks.forEach(wp => wp.days.forEach(d => {
-    if (d.date < today || d.frozen) return;                         // Vergangenes bleibt, wie es war
-    d.sessions.forEach(q => { if (q.roleWhy === 'Ganz locker (Z1), morgen ist Schlüsseltag.') q.roleWhy = PREQ_WHY; if (q.type === 'pendel' && q.zone === 'Z1/Z2') { q.zone = 'Z2'; q.why = BIKE.pendel.why; } });   // gespeicherte Tage: nur Text
+    if (d.date < today) return;                                     // Vergangenes bleibt, wie es war
+    d.sessions.forEach(q => { if (/^(Ganz locker \(Z1\), morgen|Locker bleiben, unteres Ende der Grundlage \(Z2\) – morgen) ist Schlüsseltag\.$/.test(q.roleWhy || '')) q.roleWhy = PREQ_WHY; if (q.type === 'pendel' && q.zone === 'Z1/Z2') { q.zone = 'Z2'; q.why = BIKE.pendel.why; } });   // gespeicherte Tage ab heute: nur Text
+    if (d.frozen) return;
     for (let c; (c = d.sessions.find(q => q.sport === 'rad' && q.cont && !q.merged));) {
       const i = d.sessions.findIndex(q => q.sport === 'rad' && q.key && !q.commute && !q.tail && q.steps && (!c.slotId || !q.slotId || q.slotId === c.slotId));
       if (i < 0) break;
@@ -2431,7 +2432,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '14.12.2026 c';
+const APP_VERSION = '14.12.2026 d';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
