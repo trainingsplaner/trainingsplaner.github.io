@@ -1758,7 +1758,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const pastKraft = pastDays.reduce((t, d) => t + d.sessions.filter(x => x.sport === 'kraft').length, 0);
   const pastLongRun = pastDays.some(d => d.sessions.some(x => x.sport === 'lauf' && x.type === 'long'));
   const pastRest = pastDays.filter(d => !d.event && d.sessions.length <= 1 && !d.sessions.some(x => x.sport === 'rad' || x.sport === 'event' || (x.sport === 'lauf' && x.type === 'long'))).length;   // vergangene Ruhetage: ohne Rad, höchstens Kraft oder ein kurzer Lauf
-  const keepRest = frozen['v:' + w.start] === PLANVER ? full.days.filter(d => d.date >= today && Array.isArray(frozen[d.date]) && frozen[d.date].length <= 1 && !frozen[d.date].some(x => x.sport === 'rad' || x.sport === 'event' || (x.sport === 'lauf' && x.type === 'long'))).map(d => d.date) : [];
+  const keepRest = frozen['v:' + w.start] ? full.days.filter(d => d.date >= today && Array.isArray(frozen[d.date]) && frozen[d.date].length <= 1 && !frozen[d.date].some(x => x.sport === 'rad' || x.sport === 'event' || (x.sport === 'lauf' && x.type === 'long'))).map(d => d.date) : [];
   const res = planWeek(st, w, cut, Object.assign({}, ctx, { keysOverride: remaining, pastHard, longDone, doneMin, restPlan, longPrev, pastRuns, pastKraft, pastRest, keepRest, pastLongRun, prevPlan: restDays.every(dt => Array.isArray(frozen[dt])) ? Object.fromEntries(restDays.map(dt => [dt, frozen[dt]])) : null }));
   if (doneMin != null && w.target * 60 - doneMin > 0) res.doneMin = Math.round(doneMin);
   res.baseNotes = res.notes.slice();
@@ -1770,9 +1770,12 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   // nur Abweichungen seit der letzten gespeicherten Planung zählen – Verpasstes, das schon eingeplant ist, löst nicht jeden Tag neu aus
   const at = frozen['at:' + w.start] || '', since = dd => addD(w.start, dd) >= at;
   const unplannedHard = pastHard.some(dd => since(dd) && !plannedHard(dd));
-  const keepFuture = !st.dayPlanFresh && frozen['v:' + w.start] === PLANVER && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
+  // Neue Planungslogik (anderes PLANVER) wirft die laufende Woche NICHT mehr um (14.12.2026 f, Ollis Regel „nie willkürlich“): die
+  // gespeicherten Tage bleiben, die App bietet die neue Planung nur an (res.newLogic → Rückfrage mit Vorschau). Erst ab der nächsten Woche gilt sie von selbst.
+  const keepFuture = !st.dayPlanFresh && !!frozen['v:' + w.start] && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
     && !ctx.noQToday && !ctx.fatigueUntil && !ctx.lightUntil;
   if (keepFuture) {
+    if (frozen['v:' + w.start] !== PLANVER) res.newLogic = true;
     futureDays.forEach(d => { d.sessions = frozen[d.date].map(x => Object.assign(JSON.parse(JSON.stringify(x)), { id: 's' + (++SID), date: d.date })); d.kept = true; });
     const fs = futureDays.flatMap(d => d.sessions), wkS = fs.find(x => x.weekKey);
     res.weekKey = wkS ? wkS.id : null;
@@ -2438,7 +2441,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '14.12.2026 e';
+const APP_VERSION = '14.12.2026 f';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2711,26 +2714,55 @@ const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { c
 /* Minuten je Sportart: gleich bei nur zusammengeführten Einheiten (z. B. Schlüsseleinheit + Locker weiterfahren als ein Workout) */
 const daySport = ss => JSON.stringify(['rad', 'lauf', 'kraft'].map(sp => (ss || []).filter(x => x.sport === sp).reduce((t, x) => t + (+x.min || 0), 0)));
 const daySum = ss => (ss || []).filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei';
+/* jüngster Zeitstempel aller Planungs-Eingaben: Einstellungsfelder (ohne gespeicherte Tagespläne) und Aktivitäten */
+function inputStamp() {
+  let m = ''; Object.keys(S.ts || {}).forEach(k => { if (!k.startsWith('dayPlan/') && S.ts[k] > m) m = S.ts[k]; });
+  ACTS.forEach(a => { const t = Math.max(+a.edited || 0, +a.fe || 0); if (t > 1e12) { const iso = new Date(t).toISOString(); if (iso > m) m = iso; } });
+  return m || S.ts0 || S.updated || new Date().toISOString();
+}
 function keepDays() {
   const user = FRESH; FRESH = false;
   if (!PLAN || !S.setupDone || !canAuto()) return;
   const wp = PLAN.weeks[curWeekIndex()]; if (!wp) return;
   S.dayPlan = S.dayPlan || {}; ensureTs(); const now = new Date().toISOString(), chg = []; let n = 0;
+  // Zeitstempel = Stand der Eingaben, aus denen der Plan berechnet wurde – nicht „jetzt“ (14.12.2026 f): Ein Gerät mit altem Stand
+  // rechnete vor dem Abgleich neu, stempelte das mit „jetzt“ und überschrieb damit den neueren Plan aus Drive. Jetzt gewinnt immer der
+  // Plan aus den neueren Eingaben; eigene Änderungen (Verfügbarkeit, Tausch, Check-in …) sind gestempelt und damit neu.
+  const inp = user ? now : inputStamp(), stp = k => { const o = S.ts['dayPlan/' + k] || ''; S.ts['dayPlan/' + k] = o > inp ? o : inp; };
   wp.days.filter(d => d.date >= today).forEach(d => {
     const nw = cleanSess(d.sessions), old = S.dayPlan[d.date];
     if (old && JSON.stringify(old) === JSON.stringify(nw)) return;
     n++;
     if (old && !user && daySum(old) !== daySum(nw) && daySport(old) !== daySport(nw)) chg.push({ date: d.date, from: daySum(old), to: daySum(nw) });
-    S.dayPlan[d.date] = nw; S.ts['dayPlan/' + d.date] = now;
+    S.dayPlan[d.date] = nw; stp(d.date);
   });
-  const vk = 'v:' + wp.week.start; if (S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; S.ts['dayPlan/' + vk] = now; n++; }
-  const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; S.ts['dayPlan/' + ak] = now; n++; }
+  const vk = 'v:' + wp.week.start; if (!wp.newLogic && S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; stp(vk); n++; }   // neue Logik nur nach „Ja“
+  const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; stp(ak); n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
-  if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; S.ts['dayPlan/' + nk] = now; n++; }
+  if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; stp(nk); n++; }
   const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
   if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg', JSON.stringify(PLANCHG)); } catch (e) { } }
 }
+/* Verbesserte Planungslogik (anderes PLANVER): laufende Woche bleibt, Übernahme nur nach Vorschau und „Ja“ (14.12.2026 f) */
+function newLogicCard() {
+  const wp = PLAN && PLAN.weeks[curWeekIndex()]; if (!wp || !wp.newLogic) return '';
+  return `<div class="card warnsync"><strong>Verbesserte Planung verfügbar</strong> <span class="mut small">– diese Woche bleibt, wie sie geplant ist. Ab nächster Woche plant die App mit der neuen Logik.</span>
+    <div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="newlogic">Vorschau für diese Woche</button><button class="btn sm" data-act="newlogicno">Woche so lassen</button></div></div>`;
+}
+function newLogicDialog() {
+  let cand = null; try { cand = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); } catch (e) { }
+  const a = planSig(PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
+  const wsum = P => { const m = {}; if (P) P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= today) m[d.date] = d.sessions.filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei'; })); return m; };
+  const sa = wsum(PLAN), sb = wsum(cand), wk = PLAN.weeks[curWeekIndex()].week, end = E.addD(wk.start, 6), list = ch.filter(d => d <= end);
+  if (!list.length) { newLogicKeep(); toast('Für diese Woche ändert sich nichts'); return; }
+  $('#dlgIn').innerHTML = `<span class="tag">Verbesserte Planung</span><h2 id="dlgT">Diese Woche neu planen?</h2>
+    <ul class="small">${list.map(d => `<li><strong>${E.DOW[(E.pD(d).getDay() + 6) % 7]} ${dfmt(d)}:</strong> ${esc(sa[d] || 'frei')} → ${esc(sb[d] || 'frei')}</li>`).join('')}</ul>
+    <p class="small mut">Vergangene Tage und ein Tag, an dem du schon trainiert hast, bleiben in jedem Fall.</p>
+    <div class="row"><button class="btn pri" data-act="newlogicok">Ja, so planen</button><button class="btn" data-act="newlogicno">Nein, Woche so lassen</button></div>`;
+  $('#dlg').classList.add('open');
+}
+function newLogicKeep() { const wp = PLAN && PLAN.weeks[curWeekIndex()]; if (!wp) return; ensureTs(); S.dayPlan['v:' + wp.week.start] = E.PLANVER; S.ts['dayPlan/v:' + wp.week.start] = new Date().toISOString(); save(); route(true); }
 function planChgCard() {
   if (!PLANCHG || !PLANCHG.items || !PLANCHG.items.length) return '';
   return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. wegen erledigter oder verpasster Einheiten, Check-in oder Abgleich mit einem anderen Gerät</span>
@@ -2816,7 +2848,7 @@ function viewWeek() {
   }).join('');
   const goalLine = w.goal ? ` · ${esc(w.goal.name)}` : w.cGoal ? ` · ${esc(w.cGoal.name)} (C)` : '';
   const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
-  return unsynced + planChgCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
+  return unsynced + planChgCard() + newLogicCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
       <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
   ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
@@ -4501,6 +4533,9 @@ document.addEventListener('click', e => {
   else if (a === 'icupull42') icuSync({ loud: true, days: 42, refetch: true });
   else if (a === 'icuoff') { ICU = {}; icuSave(); route(true); toast('intervals.icu getrennt – Zugangsdaten auf diesem Gerät gelöscht'); }
   else if (a === 'storechoose') chooseStore(b.dataset.k);
+  else if (a === 'newlogic') newLogicDialog();
+  else if (a === 'newlogicno') { closeDlg(); newLogicKeep(); }
+  else if (a === 'newlogicok') { closeDlg(); saveFresh(); route(true); toast('Woche mit der verbesserten Planung geplant'); }
   else if (a === 'planchgok') { PLANCHG = null; try { localStorage.removeItem('tp-planchg'); } catch (e) { } route(true); }
   else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
   else if (a === 'storechange') { if (STORE) { STORE.reset(); location.hash = '#speicher'; route(); } }
