@@ -218,6 +218,7 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .warnsync{border-left:4px solid var(--acc);margin-bottom:14px}
 .more.must{border-left:4px solid #d83b2b}.tag.mustt{background:#d83b2b;color:#fff}
 .syncbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.syncbar>span{flex:1 1 auto;min-width:0}.syncbar .btn{flex:0 0 auto;white-space:nowrap}
 .libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
 .lv{font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap;border:1px solid}
@@ -733,6 +734,43 @@ function mkBike(type, min, ctx, extra) {
   const m = stepsMin(steps);
   return Object.assign({ id: 's' + (++SID), sport: 'rad', type, title: T.t, zone: T.zone, min: Math.round(m), steps, tss: bikeTSS(steps), IF: bikeIF(steps), why: T.why, ref: T.ref, key: !!T.min }, extra || {});
 }
+/* Zusammengesetzte Radeinheit (14.12.2026, Ollis Wunsch): Was am Stück gefahren wird, ist EIN Workout – Schlüsseleinheit mit
+   „Locker weiterfahren“, Heimweg mit Verlängerung. Der Radcomputer zeichnet ohnehin eine Aktivität auf; zwei geplante Einheiten
+   ließen sich damit nicht fair auswerten (beide verfehlt, eine „nicht gemacht“). Geplant wird unverändert getrennt (gleiche Minuten),
+   zusammengeführt erst danach (mergeRides). tail = angehängter Teil, merged = zusammengesetzt. */
+function withTail(k, m, extra) {
+  const st = k.steps.slice(), last = st[st.length - 1], cd = last && /ausfahren|ausrollen/i.test(last[3] || '') ? st.pop() : null;
+  st.push([m, .62, .72, 'Locker weiterfahren (Grundlage)']); if (cd) st.push(cd);
+  return Object.assign({}, k, { steps: st, min: Math.round(stepsMin(st)), tss: bikeTSS(st), IF: bikeIF(st), title: k.title + ' + ' + m + ' min locker', tail: { min: m, kind: 'cont' }, merged: true, keyIF: k.IF,
+    why: k.why + ` Danach ohne Pause ${m} min locker im Grundlagenbereich weiterfahren – mehr Umfang ohne zusätzlichen harten Reiz, alles in einem Workout.` }, extra || {});
+}
+function withExt(h, m) {
+  const st = [...h.steps.map(x => x[3] === 'Locker pendeln' ? [x[0], x[1], x[2], 'Heimweg locker'] : x), [m, .62, .72, 'Verlängerung: Umweg draußen oder danach auf der Rolle']];
+  return Object.assign({}, h, { steps: st, min: Math.round(stepsMin(st)), tss: bikeTSS(st), IF: bikeIF(st), title: 'Heimweg + ' + m + ' min verlängert', tail: { min: m, kind: 'ext' }, merged: true,
+    why: h.why + ` Den Heimweg um ${m} min verlängern: Umweg draußen oder danach direkt auf die Rolle. Du bist ohnehin auf dem Rad – so entsteht der Wochenumfang ohne zusätzlichen Termin.` });
+}
+function mergeRides(weeks, today) {
+  weeks.forEach(wp => wp.days.forEach(d => {
+    if (d.date < today || d.frozen) return;                         // Vergangenes bleibt, wie es war
+    for (let c; (c = d.sessions.find(q => q.sport === 'rad' && q.cont && !q.merged));) {
+      const i = d.sessions.findIndex(q => q.sport === 'rad' && q.key && !q.commute && !q.tail && q.steps && (!c.slotId || !q.slotId || q.slotId === c.slotId));
+      if (i < 0) break;
+      d.sessions[i] = withTail(d.sessions[i], c.min, c.alt ? { alt: c.alt } : null); d.sessions.splice(d.sessions.indexOf(c), 1);
+    }
+    for (let e; (e = d.sessions.find(q => q.sport === 'rad' && q.ext && q.commute === 'heim' && !q.merged));) {
+      const i = d.sessions.findIndex(q => q.sport === 'rad' && q.type === 'pendel' && q.commute === 'heim' && !q.ext && !q.tail && q.steps);
+      if (i < 0) break;
+      d.sessions[i] = withExt(d.sessions[i], e.min); d.sessions.splice(d.sessions.indexOf(e), 1);
+    }
+  }));
+}
+/* Mehrere Aktivitäten einer zusammengesetzten Einheit (z. B. Heimweg draußen + Rest auf der Rolle) gemeinsam auswerten */
+function combineActs(list) {
+  const l = (list || []).filter(Boolean); if (l.length < 2) return l[0] || null;
+  const dur = l.reduce((t, a) => t + (+a.dur || 0), 0), withIF = l.every(a => a.IF);
+  return Object.assign({}, l[0], { dur, tss: l.reduce((t, a) => t + (+a.tss || 0), 0), IF: withIF && dur ? Math.sqrt(l.reduce((t, a) => t + a.IF * a.IF * (+a.dur || 0), 0) / dur) : null,
+    unreliable: l.some(a => a.unreliable), manual: l.every(a => a.manual), parts: l.length, dist: l.reduce((t, a) => t + (+a.dist || 0), 0) || undefined });
+}
 function mkTermin(t) {
   const IF = { locker: .65, mittel: .76, hart: .9 }[t.kind === 'test' ? 'hart' : t.int] || .7;
   const min = Math.max(10, +t.min || 60);
@@ -1142,7 +1180,7 @@ function planWeek0(st, w, today, ctx) {
         return o;
       });
       if (ctx.prevPlan) {   // laufende Woche: Tage, die wie bisher geplant bleiben können, bekommen einen Bonus (Stabilität)
-        const tokS = ss => ss.filter(q => !(q.sport === 'rad' && (q.key || q.longRide || q.fixedT))).map(q => q.sport === 'rad' ? (q.commute ? 'pendel' : 'rad') : q.sport === 'lauf' ? (q.type === 'long' ? 'lauf-long' : 'lauf') : q.sport).filter((v, i, a) => a.indexOf(v) === i).sort().join(',');
+        const tokS = ss => ss.filter(q => !(q.sport === 'rad' && (q.key || q.longRide || q.fixedT) && !(q.tail && q.tail.kind === 'cont'))).map(q => q.sport === 'rad' ? (q.commute ? 'pendel' : 'rad') : q.sport === 'lauf' ? (q.type === 'long' ? 'lauf-long' : 'lauf') : q.sport).filter((v, i, a) => a.indexOf(v) === i).sort().join(',');
         const tokO = op => ({ none: [], commute: ['pendel'], ride: ['rad'], kraft: ['kraft'], 'kraft+ride': ['kraft', 'rad'], 'kraft+run': ['kraft', 'lauf'], run: ['lauf'], 'run+ride': ['lauf', 'rad'], lrun: ['lauf-long'], cont: ['rad'], grow: [] }[op.k] || []).sort().join(',');
         days.forEach((x, d) => { const pp = ctx.prevPlan[x.date]; if (!pp) return; const t = tokS(pp); OPTS[d].forEach(op => { if (tokO(op) === t) op.sc += 15; }); });
       }
@@ -1533,7 +1571,8 @@ function actualTotals(wp, today) {
 function attachActs(weeks, acts) {
   const by = {}; (acts || []).forEach(a => { (by[a.date] = by[a.date] || []).push(a); });
   weeks.forEach(wp => wp.days.forEach(d => {
-    d.acts = by[d.date] || [];
+    d.acts = (by[d.date] || []).slice().sort((x, y) => (+x.start || 0) - (+y.start || 0));   // in zeitlicher Reihenfolge zuordnen
+    d.acts.forEach(a => { delete a.plan; });                         // planAll rechnet mehrere Varianten mit denselben Aktivitäten – Zuordnung je Lauf neu
     d.acts.forEach(a => {
       if (a.extra || a.ask) return;                                  // zusätzlich gespeichert oder Entscheidung offen: hakt keine geplante Einheit ab
       const cands = d.sessions.filter(s => s.sport === a.sport && !s.matched);
@@ -1541,6 +1580,16 @@ function attachActs(weeks, acts) {
       const ty = s => s.subFromType ? [s.type, s.subFromType] : [s.type];
       const m = cands.sort((x, y) => (a.planType ? (ty(y).includes(a.planType) ? 1 : 0) - (ty(x).includes(a.planType) ? 1 : 0) : 0) || Math.abs(x.min * 60 - a.dur) - Math.abs(y.min * 60 - a.dur))[0];
       m.matched = a.id; a.plan = { id: m.id, title: m.title, min: m.min, tss: m.tss, IF: m.IF, type: m.type };
+    });
+    // Zusammengesetzte Einheit, noch nicht vollständig: weitere Aktivität derselben Sportart gehört dazu (z. B. Rest auf der Rolle)
+    d.acts.forEach(a => {
+      if (a.extra || a.ask || a.plan) return;
+      const s = d.sessions.find(q => q.merged && q.sport === a.sport && q.matched); if (!s) return;
+      const done = [s.matched, ...(s.more || [])].reduce((t, id) => { const x = d.acts.find(y => y.id === id); return t + (x ? +x.dur || 0 : 0); }, 0) / 60;
+      if (done >= s.min * .9) return;
+      (s.more = s.more || []).push(a.id);
+      a.plan = { id: s.id, title: s.title, min: s.min, tss: s.tss, IF: s.IF, type: s.type, part: true };
+      const m0 = d.acts.find(y => y.id === s.matched); if (m0 && m0.plan) m0.plan.multi = true;
     });
   }));
 }
@@ -1619,6 +1668,7 @@ function runPlan(st, today, actsAll, hist, tf) {
       : ` Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über die Wochen. Fällt sie auch nächste Woche aus, wird sie zum Muss. ${REF.praxis}`;
   });
   applySubs(weeks, st2);
+  mergeRides(weeks, today);
   attachActs(weeks, actsAll);
   if ((actsAll || []).some(a => a.date >= addD(today, -14))) weeks.forEach(wp => { if (wp.week.start <= today) actualTotals(wp, today); });
   const proj = project(st2, weeks, today, acts);
@@ -1640,9 +1690,12 @@ function compliance(s, a, date, today) {
   if (r < .75) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r < .5 ? ' – deutlich zu wenig' : ' – zu wenig'));
   else if (r > 1.25) why.push(pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + (r > 1.5 ? ' – deutlich zu viel' : ' – mehr als geplant'));
   if (s.key && s.sport === 'rad' && s.IF && a.IF && !a.unreliable) {
+    // mit angehängtem lockeren Teil: nach oben gilt die Schlüsseleinheit allein (ohne den Teil ist die Fahrt kürzer, aber intensiver)
+    const hi = (s.keyIF || s.IF) + .08;
     if (a.IF < s.IF - .05) why.push('Intensität zu niedrig (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ') – der Reiz der Schlüsseleinheit fehlt');
-    else if (a.IF > s.IF + .08) why.push('deutlich härter als geplant (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ')');
+    else if (a.IF > hi) why.push('deutlich härter als geplant (IF ' + a.IF.toFixed(2).replace('.', ',') + ' statt ' + s.IF.toFixed(2).replace('.', ',') + ')');
   }
+  if (s.tail && a.dur / 60 < (s.min - s.tail.min) * 1.05 && r < 1) why.push(s.tail.kind === 'ext' ? 'ohne die Verlängerung' : 'ohne das lockere Weiterfahren');
   return why.length ? { st: 'dev', pct, txt: why.join('; ') } : { st: 'ok', pct, txt: 'im Ziel (' + pct + ' % ' + (useTss ? 'des geplanten TSS' : 'der geplanten Dauer') + ')' };
 }
 /* Stand der Planungslogik: ändert sich die Logik, werden gespeicherte KÜNFTIGE Tage einmal neu geplant (vergangene nie). Bei
@@ -1781,9 +1834,10 @@ function applySubs(weeks, st) {
     }
     const i = d.sessions.findIndex(s => s.sport === 'rad' && s.type !== 'pendel' && libGroup(s.type) === LIB[id].grp);
     if (i < 0) return;
-    const o = d.sessions[i]; if (o.type === id || o.min < needMin(id)) return;   // Slot zu kurz: Plan bleibt, wie er ist
-    const n = mkBike(id, o.min, null, { where: o.where, commute: o.commute, longRide: o.longRide, b2b: o.b2b });
-    Object.assign(n, { id: o.id, date: o.date, tz: o.tz, slotId: o.slotId, weekKey: o.weekKey, weekKeyWhy: o.weekKeyWhy, subFrom: o.title, subFromType: o.type });
+    const o = d.sessions[i], base = o.tail ? o.min - o.tail.min : o.min; if (o.type === id || base < needMin(id)) return;   // Slot zu kurz: Plan bleibt, wie er ist
+    let n = mkBike(id, base, null, { where: o.where, commute: o.commute, longRide: o.longRide, b2b: o.b2b });
+    Object.assign(n, { id: o.id, date: o.date, tz: o.tz, slotId: o.slotId, weekKey: o.weekKey, weekKeyWhy: o.weekKeyWhy, subFrom: o.tail ? o.title.replace(/ \+ \d+ min locker$/, '') : o.title, subFromType: o.type });
+    if (o.tail) n = withTail(n, o.tail.min, o.alt ? { alt: o.alt } : null);   // gespeicherter Tag mit angehängtem Teil: Teil bleibt
     d.sessions[i] = n;
   }));
 }
@@ -1904,7 +1958,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { compliance, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2364,7 +2418,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '13.12.2026 h';
+const APP_VERSION = '14.12.2026 a';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2633,7 +2687,9 @@ function replan() {
    vorbei, bleibt sein Eintrag stehen – die Engine nimmt vergangene Tage nur noch daraus (st.dayPlan), nie neu berechnet.
    Ändert sich der Plan für heute oder später, ohne dass du etwas eingestellt hast, zeigt die Woche das als Hinweis. */
 let FRESH = false, PLANCHG = (() => { try { const c = JSON.parse(localStorage.getItem('tp-planchg') || 'null'); return c && c.date === today ? c : null; } catch (e) { return null; } })();
-const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { const c = JSON.parse(JSON.stringify(x)); delete c.matched; delete c.frozen; delete c.id; return c; });
+const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { const c = JSON.parse(JSON.stringify(x)); delete c.matched; delete c.more; delete c.frozen; delete c.id; return c; });
+/* Minuten je Sportart: gleich bei nur zusammengeführten Einheiten (z. B. Schlüsseleinheit + Locker weiterfahren als ein Workout) */
+const daySport = ss => JSON.stringify(['rad', 'lauf', 'kraft'].map(sp => (ss || []).filter(x => x.sport === sp).reduce((t, x) => t + (+x.min || 0), 0)));
 const daySum = ss => (ss || []).filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei';
 function keepDays() {
   const user = FRESH; FRESH = false;
@@ -2644,7 +2700,7 @@ function keepDays() {
     const nw = cleanSess(d.sessions), old = S.dayPlan[d.date];
     if (old && JSON.stringify(old) === JSON.stringify(nw)) return;
     n++;
-    if (old && !user && daySum(old) !== daySum(nw)) chg.push({ date: d.date, from: daySum(old), to: daySum(nw) });
+    if (old && !user && daySum(old) !== daySum(nw) && daySport(old) !== daySport(nw)) chg.push({ date: d.date, from: daySum(old), to: daySum(nw) });
     S.dayPlan[d.date] = nw; S.ts['dayPlan/' + d.date] = now;
   });
   const vk = 'v:' + wp.week.start; if (S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; S.ts['dayPlan/' + vk] = now; n++; }
@@ -2881,16 +2937,18 @@ function openSession(id) {
 function runRow(x) { const h = E.runHr(x, S.profile), p = E.runPace(x); return `<div><b>${fmtD(x[0])}</b><span>${esc(x[2])}${h && p ? `<br><span class="small mut">flach ≈ ${esc(p)}</span>` : ''}</span><b>${h ? h[0] + '–' + h[1] + ' bpm' : esc(x[1])}</b></div>`; }
 /* Ampel je Einheit: ✓ grün im Ziel, (✓) orange abweichend, ✗ rot nicht gemacht */
 const CMPI = { ok: '✓', dev: '(✓)', miss: '✗' };
-function cmpOf(s, date) { const a = s.matched ? ACTS.find(x => x.id === s.matched) : null; return E.compliance(s, a, date || s.date, today); }
-function doneLine(s, c) { const a = ACTS.find(x => x.id === s.matched);
+/* Erledigt-Werte einer Einheit: bei zusammengesetzten Einheiten alle zugehörigen Aktivitäten zusammen */
+function actOf(s) { if (!s.matched) return null; const a = ACTS.find(x => x.id === s.matched); if (!a || !s.more || !s.more.length) return a; return E.combineActs([a, ...s.more.map(id => ACTS.find(x => x.id === id))]); }
+function cmpOf(s, date) { return E.compliance(s, actOf(s), date || s.date, today); }
+function doneLine(s, c) { const a = actOf(s);
   if (c && c.st === 'miss') return `<span class="dn st-miss">✗ nicht gemacht</span>`;
-  return a ? `<span class="dn st-${c ? c.st : 'ok'}">${c && c.st === 'dev' ? '(✓) gemacht, aber abweichend: ' + esc(c.txt) : '✓ erledigt'} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.manual ? ' · manuell' : ''}</span>` : ''; }
+  return a ? `<span class="dn st-${c ? c.st : 'ok'}">${c && c.st === 'dev' ? '(✓) gemacht, aber abweichend: ' + esc(c.txt) : '✓ erledigt'} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.parts ? ' · ' + a.parts + ' Aktivitäten' : ''}${a.manual ? ' · manuell' : ''}</span>` : ''; }
 function doneBox(s) {
   if (s.sport === 'event') return '';
   if (s.matched) {
-    const a = ACTS.find(x => x.id === s.matched); if (!a) return '';
+    const a = actOf(s); if (!a) return '';
     const c = cmpOf(s, s.date || today);
-    return `<div class="donebox${c ? ' st-' + c.st : ''}"><p><strong>${c && c.st === 'dev' ? '(✓) Gemacht, aber abweichend' : '✓ Erledigt – im Ziel'}</strong>${a.manual ? ' (manuell erfasst)' : ''}${c && c.st === 'dev' ? ' – ' + esc(c.txt) : ''}: ${H(a.dur / 60)} h statt ${H(s.min)} h · ${a.tss} TSS statt ${s.tss}${a.IF ? ' · IF ' + a.IF.toFixed(2) + (s.IF ? ' statt ' + s.IF.toFixed(2) : '') : ''}</p>
+    return `<div class="donebox${c ? ' st-' + c.st : ''}"><p><strong>${c && c.st === 'dev' ? '(✓) Gemacht, aber abweichend' : '✓ Erledigt – im Ziel'}</strong>${a.manual ? ' (manuell erfasst)' : ''}${a.parts ? ` (${a.parts} Aktivitäten zusammen)` : ''}${c && c.st === 'dev' ? ' – ' + esc(c.txt) : ''}: ${H(a.dur / 60)} h statt ${H(s.min)} h · ${a.tss} TSS statt ${s.tss}${a.IF ? ' · IF ' + a.IF.toFixed(2) + (s.IF ? ' statt ' + s.IF.toFixed(2) : '') : ''}</p>
       <div class="row">${a.manual ? `<button class="btn sm" data-act="doneedit" data-sid="${esc(s.id)}">Werte ändern</button><button class="btn sm" data-act="doneundo" data-id="${esc(a.id)}">Nicht erledigt</button>` : `<button class="btn sm" data-aid="${esc(a.id)}">Auswertung</button>`}</div></div>`;
   }
   if (s.date > today) return '';
@@ -2951,10 +3009,16 @@ const actName = a => a.name || String(a.file || '').replace(/^intervals\.icu:\s*
 const openSes = (date, sport) => { const d = PLAN && findDay(date); return d ? d.sessions.filter(s => s.sport === sport && !s.matched && s.sport !== 'event') : []; };
 const hardSes = s => !!(s.key || s.weekKey || s.longRide || (E.LIB[s.type] && ['q', 'test'].includes(E.LIB[s.type].grp)) || (s.sport === 'lauf' && E.RUNQ.includes(s.type)));
 /* Rückfrage nötig? Nur für frische Aktivitäten (ab vorgestern), ohne offene Einheit derselben Sportart oder wenn die einzige Kandidatin klar nicht passt */
+/* Zusammengesetzte Einheit erst zum Teil erledigt (z. B. Heimweg draußen, Verlängerung danach auf der Rolle): die nächste Aktivität
+   derselben Sportart gehört dazu – keine Rückfrage, die Wochenansicht wertet beide zusammen aus */
+function mergedRest(a) {
+  const d = PLAN && findDay(a.date); if (!d) return false;
+  return d.sessions.some(s => s.merged && s.sport === a.sport && s.matched && s.matched !== a.id && [s.matched, ...(s.more || [])].reduce((t, id) => { const x = ACTS.find(y => y.id === id); return t + (x ? +x.dur || 0 : 0); }, 0) / 60 < s.min * .9);
+}
 function axMark(a) {
   if (!a || !a.date || a.date < E.addD(today, -2) || a.date > today || !S.setupDone) return;
   const c = openSes(a.date, a.sport);
-  if (!c.length) { a.ask = 'neu'; return; }
+  if (!c.length) { if (!mergedRest(a)) a.ask = 'neu'; return; }
   const fits = c.some(s => { const r = a.dur / 60 / (+s.min || 1); if (r < (hardSes(s) ? .6 : .4) || r > 2.5) return false;
     return !(hardSes(s) && s.sport === 'rad' && a.IF && s.IF && a.IF < s.IF - .1); });   // z. B. lockere Runde statt geplanter VO2max-Einheit
   if (!fits) a.ask = 'neu';
@@ -3118,7 +3182,7 @@ function planRulesHtml() {
     <li><strong>Kraft:</strong> allein oder mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nie vor einem Test, nicht an zwei Tagen hintereinander; Vor- und Folgetag einer Schlüsseleinheit sind in Ordnung, Pendeltage nur als Notlösung. Grundlage und Aufbau zwei pro Woche, sonst eine (Rønnestad et al. 2010). <span class="mut">${q(R.kraft)}</span></li>
     <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
     <li><strong>Laufen:</strong> ein langer Lauf pro Woche – Start bei deinem Wert, je Belastungswoche 10 min länger bis zu deinem Höchstwert, in Entlastungswochen kürzer, in Aufbau und spezifischer Phase vor einem Rad-Hauptziel höchstens 2:30 h. Immer allein am Tag – kein Rad und keine Kraft davor oder danach, nie am Tag einer Schlüsseleinheit oder der langen Fahrt und nie am Tag davor. Kurze lockere Läufe (30–45 min) nur, wo sie keinen Radumfang kosten, z. B. am Ruhetag (optional) oder vor einer lockeren Radeinheit. <span class="mut">${q(R.lauflang)}</span></li>
-    <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, „Locker weiterfahren“ direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Ist ein Tag mit „Locker weiterfahren“ ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
+    <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, locker weiterfahren direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Was am Stück gefahren wird, steht als ein Workout im Plan (z. B. „Sweet Spot 3×12 + 30 min locker“, „Heimweg + 30 min verlängert“) – so passt es zur Aufzeichnung deines Radcomputers. Fährst du einen Teil getrennt (z. B. Verlängerung auf der Rolle), wertet die App beide Aktivitäten zusammen aus. Ist ein Tag mit angehängtem lockeren Teil ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
@@ -3808,6 +3872,7 @@ function openAct(id) {
 }
 function verdict(a) {
   const p = a.plan; if (!p) return '';
+  if (p.part || p.multi) return 'Teil eines zusammengesetzten Workouts – die Wochenansicht wertet alle Aktivitäten dazu gemeinsam aus.';
   const r = a.dur / 60 / p.min, t = p.tss ? a.tss / p.tss : 1;
   if (r < .75) return 'Deutlich kürzer als geplant.';
   if (p.IF && a.IF && a.IF > p.IF + .06) return 'Härter als geplant – bei Grundlageneinheiten lieber bremsen.';
