@@ -410,7 +410,7 @@ const REF = {
 const BIKE = {
   lit:     { t: 'Grundlage', zone: 'Z2', why: 'Lockerer Umfang ist der größte Block jeder pyramidalen Verteilung.', ref: 'elite', build: m => [[10, .50, .65, 'Einrollen'], [m - 15, .62, .72, 'Grundlage'], [5, .45, .55, 'Ausrollen']] },
   recov:   { t: 'Kurbeln locker', zone: 'Z1', why: 'Durchblutung ohne Belastung.', ref: 'praxis', build: m => [[m, .45, .55, 'Sehr locker']] },
-  pendel:  { t: 'Pendeln locker', zone: 'Z1/Z2', why: 'Umfang ohne Extra-Zeit: der Weg zählt als Grundlage. Wirklich locker fahren.', ref: 'elite', build: m => [[m, .55, .68, 'Locker pendeln']] },
+  pendel:  { t: 'Pendeln locker', zone: 'Z2', why: 'Umfang ohne Extra-Zeit: der Weg zählt als Grundlage. Locker im unteren Grundlagenbereich fahren.', ref: 'elite', build: m => [[m, .55, .68, 'Locker pendeln']] },
   gut:     { t: 'Lang + Verpflegungstraining', zone: 'Z2', why: 'Lange Fahrt mit Renn-Verpflegung nach Plan: Kohlenhydrate pro Stunde schrittweise Richtung Rennmenge steigern, Beschwerden notieren.', ref: 'gut', build: m => [[15, .50, .65, 'Einrollen'], [m - 25, .62, .72, 'Grundlage – alle 20 min essen/trinken'], [10, .45, .55, 'Ausrollen']] },
   night:   { t: 'Nachtfahrt', zone: 'Z2', why: 'Abends starten und in die Nacht fahren: Licht, Kleidung, Verpflegung und Müdigkeit unter Rennbedingungen testen.', ref: 'night', build: m => [[15, .50, .65, 'Einrollen'], [m - 25, .60, .70, 'Gleichmäßig – nachts eher defensiv'], [10, .45, .55, 'Ausrollen']] },
   long:    { t: 'Lange Ausfahrt', zone: 'Z2', why: 'Lange gleichmäßige Fahrt für Fettstoffwechsel, Sitzfleisch und Verpflegungsroutine.', ref: 'ernaehr', build: m => [[15, .50, .65, 'Einrollen'], [m - 25, .62, .72, 'Gleichmäßig Grundlage'], [10, .45, .55, 'Ausrollen']] },
@@ -749,9 +749,12 @@ function withExt(h, m) {
   return Object.assign({}, h, { steps: st, min: Math.round(stepsMin(st)), tss: bikeTSS(st), IF: bikeIF(st), title: 'Heimweg + ' + m + ' min verlängert', tail: { min: m, kind: 'ext' }, merged: true,
     why: h.why + ` Den Heimweg um ${m} min verlängern: Umweg draußen oder danach direkt auf die Rolle. Du bist ohnehin auf dem Rad – so entsteht der Wochenumfang ohne zusätzlichen Termin.` });
 }
+/* 14.12.2026: Text passte nicht zum Wattfenster (55–68 % FTP ist Grundlage Z2, nicht Z1) */
+const PREQ_WHY = 'Locker bleiben, unteres Ende der Grundlage (Z2) – morgen ist Schlüsseltag.';
 function mergeRides(weeks, today) {
   weeks.forEach(wp => wp.days.forEach(d => {
     if (d.date < today || d.frozen) return;                         // Vergangenes bleibt, wie es war
+    d.sessions.forEach(q => { if (q.roleWhy === 'Ganz locker (Z1), morgen ist Schlüsseltag.') q.roleWhy = PREQ_WHY; if (q.type === 'pendel' && q.zone === 'Z1/Z2') { q.zone = 'Z2'; q.why = BIKE.pendel.why; } });   // gespeicherte Tage: nur Text
     for (let c; (c = d.sessions.find(q => q.sport === 'rad' && q.cont && !q.merged));) {
       const i = d.sessions.findIndex(q => q.sport === 'rad' && q.key && !q.commute && !q.tail && q.steps && (!c.slotId || !q.slotId || q.slotId === c.slotId));
       if (i < 0) break;
@@ -1224,7 +1227,7 @@ function planWeek0(st, w, today, ctx) {
       days.forEach((x, d) => {
         const n = pick[d]; if (!n) return; const op = n.op;
         const S_ = id => x.slots.find(q => q.id === id) || (x.heim && x.heim.id === id ? x.heim : null);
-        const why = x.role === 'preQ' ? 'Ganz locker (Z1), morgen ist Schlüsseltag.' : x.role === 'preT' ? 'Nur Beine lockern, morgen ist Test.' : '';
+        const why = x.role === 'preQ' ? PREQ_WHY : x.role === 'preT' ? 'Nur Beine lockern, morgen ist Test.' : '';
         if (op.k === 'commute') {
           x.commuteMode = 'rad';
           add(x, x.hin, mkBike('pendel', x.hin.max, null, { where: 'draussen', commute: 'hin', roleWhy: why }));
@@ -2418,7 +2421,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '14.12.2026 a';
+const APP_VERSION = '14.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3177,7 +3180,7 @@ function planRulesHtml() {
     <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen harten Einheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – der Rest der Woche als Ganzes:</strong> Für die besten Platzierungen von Schlüsseleinheiten und langer Fahrt rechnet die App jeweils die ganze Woche durch – jeder Tag mit seinen Möglichkeiten (frei, mit dem Rad pendeln, Ausfahrt oder Rolle, Kraft, Lauf, Koppel, am Autotag morgens und abends je eine Einheit) – und nimmt die Woche, die die Ziele in dieser Rangfolge am besten erfüllt: <strong>Radumfang bis zum Wochenziel</strong> → <strong>langer Lauf</strong> (er hat Vorrang vor bis zu 2 h Rad) → <strong>Ruhetag</strong> → <strong>Kraft</strong> → <strong>kurzer Lauf</strong>. Über dem Wochenziel füllt sie nicht auf. Was fehlt, steht mit Grund in den Hinweisen. <span class="mut">${q(R.praxis)}</span></li>
-    <li><strong>Feste Regeln dabei:</strong> Pendeltag = Rad hin und zurück (Heimweg auf Wunsch verlängert) oder Auto – dann gelten die eingetragenen Zeitfenster, morgens und abends je eine Einheit. Nie Pendeln plus Lauf. Der Tag vor einer Schlüsseleinheit ist locker (Z1/Z2) bis 2 h, vor einem Test höchstens 45 min, vor der langen Fahrt höchstens 1:30 h, danach höchstens 2 h.</li>
+    <li><strong>Feste Regeln dabei:</strong> Pendeltag = Rad hin und zurück (Heimweg auf Wunsch verlängert) oder Auto – dann gelten die eingetragenen Zeitfenster, morgens und abends je eine Einheit. Nie Pendeln plus Lauf. Der Tag vor einer Schlüsseleinheit ist locker (Grundlage, unteres Ende) bis 2 h, vor einem Test höchstens 45 min, vor der langen Fahrt höchstens 1:30 h, danach höchstens 2 h.</li>
     <li><strong>Ruhetag:</strong> einer pro Woche (Einstellung), in Entlastungswochen einer mehr. Kein Rad; höchstens ein kurzer optionaler Lauf oder eine Krafteinheit. <span class="mut">${q(R.ruhe)}</span></li>
     <li><strong>Kraft:</strong> allein oder mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nie vor einem Test, nicht an zwei Tagen hintereinander; Vor- und Folgetag einer Schlüsseleinheit sind in Ordnung, Pendeltage nur als Notlösung. Grundlage und Aufbau zwei pro Woche, sonst eine (Rønnestad et al. 2010). <span class="mut">${q(R.kraft)}</span></li>
     <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
