@@ -1668,9 +1668,9 @@ function runPlan(st, today, actsAll, hist, tf) {
   const todayDone = (actsAll || []).some(a => a && a.date === today && !a.deleted);
   const weeks = season.map((w, i) => i === 0 && w.start <= today ? planCurrentWeek(st2, w, today, ctx, acts, todayDone) : planWeek(st2, w, today, i === 0 ? ctx : {}));
   if (ctx.tsbHint != null) weeks[0].notes.unshift(`Deine Form liegt bei ${Math.round(ctx.tsbHint)} (hohe Ermüdung laut Belastungsrechnung), dein Check-in ist aber unauffällig – der Plan bleibt. Achte auf Schlaf und Kohlenhydrate. Die Grenze −30 ist eine Faustregel, kein validierter Wert.`);
-  if (ctx.noQToday) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
+  if (ctx.noQToday && weeks[0].ciUsed !== false) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
-    : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche wurde umgeplant. ' + REF.check);
+    : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche ist darauf abgestimmt. ' + REF.check);
   weeks.forEach(wp => { wp.notes = [...new Set(wp.notes || [])]; });
   // Muss oder Empfehlung? Fehlt die lange Fahrt (oder ist sie deutlich zu kurz) schon die zweite Woche in Folge, ist sie ein Muss.
   // Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über Wochen (Trainerpraxis).
@@ -1724,7 +1724,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   // wird erst ab morgen (14.12.2026, Ollis Regel „nie rückwirkend“). Was heute noch offen ist, bleibt im Plan von heute stehen.
   const cut = todayDone && Array.isArray((st.dayPlan || {})[today]) ? addD(today, 1) : today;
   const keysAll = keyList(w, st);
-  const remaining = keysAll.slice(); const pastHard = []; const missed = []; let longDone = false; let doneKeys = 0;
+  const remaining = keysAll.slice(); let pastHard = []; const missed = []; let longDone = false; let doneKeys = 0;
   // Was vorbei ist, bleibt so, wie es an dem Tag geplant war (st.dayPlan, von der App gespeichert). Vorher wurden vergangene Tage aus
   // einem Plan „wie am Montag“ neu berechnet – änderte sich eine Eingabe, änderte sich die Vergangenheit (Fehler bis 13.12.2026).
   const frozen = st.dayPlan || {};
@@ -1740,11 +1740,33 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
       const did = bikeMin >= s.min * .5 || isToday;
       if (keysAll.includes(s.type) && s.key) {
         if (did) { const i = remaining.indexOf(s.type); if (i >= 0) remaining.splice(i, 1); doneKeys++; if (!pastHard.includes(d.d)) pastHard.push(d.d); }
-        else missed.push({ title: s.title, d: d.d, type: s.type });
+        else missed.push({ title: s.title, d: d.d, date: d.date, type: s.type });
       }
       if (s.longRide && !s.b2b && did) longDone = true;
     });
   });
+  // Gründe für eine Planänderung (16.12.2026, Ollis Regel „ich entscheide“): schlechter Check-in, hohe Ermüdung, verpasste Schlüsseleinheit,
+  // deutlich härterer Tag als geplant. Läuft die Woche schon (gespeicherte Tage), wirken sie NUR, wenn du zugestimmt hast
+  // (dayPlan['dec:<Wochenstart>'][id] = 1; 0 = abgelehnt). Offene Gründe stehen in res.pending – die App rechnet daraus einen Vorschlag und fragt.
+  const at = frozen['at:' + w.start] || '', dk = frozen['dec:' + w.start], dec = dk && typeof dk === 'object' && !Array.isArray(dk) ? dk : null;
+  const openDates = full.days.filter(d => d.date >= cut).map(d => d.date);
+  const stored = !!frozen['v:' + w.start] && openDates.length > 0 && openDates.every(dt => Array.isArray(frozen[dt]));
+  const reasons = [];
+  missed.forEach(m => { m.r = { id: 'miss:' + m.date + ':' + m.type, old: m.date < at, txt: `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren.` }; reasons.push(m.r); });
+  pastDays.filter(d => pastHard.includes(d.d) && !d.sessions.some(x => x.key || x.longRide || x.type === 'ftp')).forEach(d => {
+    const as = (acts || []).filter(a => a.date === d.date), tss = Math.round(as.reduce((t, a) => t + (+a.tss || 0), 0)), IF = Math.max(0, ...as.map(a => +a.IF || 0));
+    reasons.push({ id: 'hard:' + d.date, d: d.d, old: d.date < at, txt: `${DOWL[d.d]} war deutlich härter als geplant (${tss} TSS${IF ? ', IF ' + IF.toFixed(2).replace('.', ',') : ''}).` });
+  });
+  // Der Check-in gilt für heute. Ist heute schon trainiert, wird erst ab morgen geplant – dafür zählt er nicht (Fehler bis 16.12.2026: er strich die Schlüsseleinheit von morgen)
+  const ciR = ctx.noQToday && cut === today ? { id: 'ci:' + today + ':' + (ctx.sickToday ? 'sick' : ctx.painToday ? 'pain' : 'bad'), txt: ctx.sickToday ? 'Du hast dich heute krank gemeldet.' : ctx.painToday ? 'Du hast heute Schmerzen gemeldet.' : 'Dein Check-in heute ist schlecht (Beine ≤ 2 oder zwei Werte ≤ 2).' } : null;
+  const fatR = ctx.fatigueUntil ? { id: 'fat:' + ctx.fatigueWhy + ':' + today, txt: ctx.fatigueWhy === 'checkin' ? 'Drei schlechte Check-ins in den letzten vier Tagen.' : `Deine Form liegt bei ${Math.round(ctx.tsb)} (hohe Ermüdung), ohne unauffälligen Check-in heute.` } : null;
+  if (ciR) reasons.push(ciR); if (fatR) reasons.push(fatR);
+  const used = r => !!r && (dec && dec[r.id] === 0 ? false : !stored || (dec ? dec[r.id] === 1 : !!r.old));
+  ctx = Object.assign({}, ctx);
+  if (!used(ciR)) { delete ctx.noQToday; delete ctx.sickToday; delete ctx.painToday; }
+  if (!used(fatR)) { delete ctx.fatigueUntil; delete ctx.lightUntil; delete ctx.fatigueWhy; delete ctx.tsb; }
+  missed.filter(m => !used(m.r)).forEach(m => { const i = remaining.indexOf(m.type); if (i >= 0) remaining.splice(i, 1); });   // nicht nachholen
+  pastHard = pastHard.filter(dd => { const r = reasons.find(x => x.d === dd); return !r || used(r); });
   // Keine Trainingsschulden: geplante Schlüsseleinheiten zuerst, Verpasstes nur, wenn es zusätzlich mit genug Erholung passt.
   // Fällt eine weg, dann die verpasste (der Planer streicht bei Platzmangel die hintere). Die lange Fahrt wird nie dafür geopfert. Trainerpraxis.
   remaining.sort((a, b) => (missed.some(m => m.type === a) ? 1 : 0) - (missed.some(m => m.type === b) ? 1 : 0) || keysAll.indexOf(a) - keysAll.indexOf(b));
@@ -1766,18 +1788,15 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const res = planWeek(st, w, cut, Object.assign({}, ctx, { keysOverride: remaining, pastHard, longDone, doneMin, restPlan, longPrev, pastRuns, pastKraft, pastRest, keepRest, pastLongRun, prevPlan: restDays.every(dt => Array.isArray(frozen[dt])) ? Object.fromEntries(restDays.map(dt => [dt, frozen[dt]])) : null }));
   if (doneMin != null && w.target * 60 - doneMin > 0) res.doneMin = Math.round(doneMin);
   res.baseNotes = res.notes.slice();
-  // Läuft die Woche wie geplant, bleiben die restlichen Tage, wie sie gespeichert sind (13.12.2026). Neu geplant wird nur bei echten
-  // Gründen: verpasste Schlüsseleinheit, ungeplante harte Einheit, schlechter Check-in/Ermüdung – oder wenn du selbst etwas
-  // einstellst (st.dayPlanFresh). Sonst würfelte jede Neuberechnung die restlichen Tage um (Lauf ↔ Rad, Längen), ohne Anlass.
+  // Die restlichen Tage der laufenden Woche bleiben IMMER, wie sie gespeichert sind (16.12.2026; seit 13.12.2026 schon ohne Anlass). Neu geplant
+  // wird nur auf deine Aktion hin (st.dayPlanFresh): Einstellung bestätigt oder einem Vorschlag der App zugestimmt (dec = 1).
   const futureDays = res.days.filter(d => d.date >= cut);
-  const plannedHard = dd => { const pd = pastDays.find(x => x.d === dd); return pd && pd.sessions.some(x => x.key || x.longRide || x.type === 'ftp'); };
-  // nur Abweichungen seit der letzten gespeicherten Planung zählen – Verpasstes, das schon eingeplant ist, löst nicht jeden Tag neu aus
-  const at = frozen['at:' + w.start] || '', since = dd => addD(w.start, dd) >= at;
-  const unplannedHard = pastHard.some(dd => since(dd) && !plannedHard(dd));
+  res.reasons = reasons.map(r => ({ id: r.id, txt: r.txt, used: used(r) }));
+  res.pending = stored ? res.reasons.filter(r => !r.used && !(dec && dec[r.id] === 0)) : [];
+  res.ciUsed = used(ciR);
   // Neue Planungslogik (anderes PLANVER) wirft die laufende Woche NICHT mehr um (14.12.2026 f, Ollis Regel „nie willkürlich“): die
   // gespeicherten Tage bleiben, die App bietet die neue Planung nur an (res.newLogic → Rückfrage mit Vorschau). Erst ab der nächsten Woche gilt sie von selbst.
-  const keepFuture = !st.dayPlanFresh && !!frozen['v:' + w.start] && futureDays.length && futureDays.every(d => Array.isArray(frozen[d.date])) && !missed.some(m => since(m.d)) && !unplannedHard
-    && !ctx.noQToday && !ctx.fatigueUntil && !ctx.lightUntil;
+  const keepFuture = !st.dayPlanFresh && stored;
   if (keepFuture) {
     if (frozen['v:' + w.start] !== PLANVER) res.newLogic = true;
     futureDays.forEach(d => { d.sessions = frozen[d.date].map(x => Object.assign(JSON.parse(JSON.stringify(x)), { id: 's' + (++SID), date: d.date })); d.kept = true; });
@@ -1804,6 +1823,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const futureKey = res.days.some(d => d.date >= cut && d.sessions.some(s => s.weekKey));
   res.days.forEach(d => { if (d.date < cut) d.sessions.forEach(s => { if (s.weekKey && futureKey) { s.weekKey = false; } }); });
   missed.forEach(m => {
+    if (!used(m.r)) { res.notes.unshift(`${m.title} vom ${DOWL[m.d]} wurde nicht gefahren. Die übrigen Tage bleiben, wie sie geplant sind.`); return; }
     const again = res.days.find(d => d.date >= today && d.sessions.some(s => s.type === m.type));
     res.notes.unshift(again ? `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren – nachgeholt am ${DOWL[again.d]}, mit genug Abstand zu harten Tagen.` : `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren und passt nicht mehr hinein, ohne die geplanten Einheiten oder die lange Fahrt zu stören – sie entfällt ersatzlos. Trainingsschulden gibt es nicht.`);
   });
@@ -2445,7 +2465,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '16.12.2026';
+const APP_VERSION = '16.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2703,7 +2723,7 @@ function replan() {
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
     if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700); }
   }
-  keepDays(); logWeek(); rebase();
+  keepDays(); logWeek(); rebase(); calcOffer();
   try { navBadge(); } catch (e) { }
   const ng = (S.goals || []).filter(g => (g.end || g.start) >= today).sort((a, b) => a.start < b.start ? -1 : 1);
   const a = ng.find(g => g.prio === 'A') || ng[0];
@@ -2713,7 +2733,8 @@ function replan() {
 /* Tagespläne festhalten (13.12.2026): Für heute und die restlichen Tage der Woche wird der angezeigte Plan gespeichert. Ist ein Tag
    vorbei, bleibt sein Eintrag stehen – die Engine nimmt vergangene Tage nur noch daraus (st.dayPlan), nie neu berechnet.
    Ändert sich der Plan für heute oder später, ohne dass du etwas eingestellt hast, zeigt die Woche das als Hinweis. */
-let FRESH = false, PLANCHG = (() => { try { const c = JSON.parse(localStorage.getItem('tp-planchg') || 'null'); return c && c.date === today ? c : null; } catch (e) { return null; } })();
+try { localStorage.removeItem('tp-planchg'); } catch (e) { }   // Hinweise aus der Zeit vor der Rückfrage (bis 16.12.2026)
+let FRESH = false, PLANCHG = (() => { try { const c = JSON.parse(localStorage.getItem('tp-planchg2') || 'null'); return c && c.date === today ? c : null; } catch (e) { return null; } })();
 const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { const c = JSON.parse(JSON.stringify(x)); delete c.matched; delete c.more; delete c.frozen; delete c.id; return c; });
 /* Minuten je Sportart: gleich bei nur zusammengeführten Einheiten (z. B. Schlüsseleinheit + Locker weiterfahren als ein Workout) */
 const daySport = ss => JSON.stringify(['rad', 'lauf', 'kraft'].map(sp => (ss || []).filter(x => x.sport === sp).reduce((t, x) => t + (+x.min || 0), 0)));
@@ -2741,12 +2762,14 @@ function keepDays() {
     S.dayPlan[d.date] = nw; stp(d.date);
   });
   const vk = 'v:' + wp.week.start; if (!wp.newLogic && S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; stp(vk); n++; }   // neue Logik nur nach „Ja“
+  const dk = 'dec:' + wp.week.start, dec = S.dayPlan[dk], nd = Object.assign({}, dec); (wp.reasons || []).forEach(r => { if (r.used) nd[r.id] = 1; });   // schon eingeplante Gründe nicht erneut fragen
+  if (!dec || JSON.stringify(nd) !== JSON.stringify(dec)) { S.dayPlan[dk] = nd; stp(dk); n++; }
   const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; stp(ak); n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
   if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; stp(nk); n++; }
-  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
+  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|dec):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
-  if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg', JSON.stringify(PLANCHG)); } catch (e) { } }
+  if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg2', JSON.stringify(PLANCHG)); } catch (e) { } }
 }
 /* Verbesserte Planungslogik (anderes PLANVER): laufende Woche bleibt, Übernahme nur nach Vorschau und „Ja“ (14.12.2026 f) */
 function newLogicCard() {
@@ -2767,9 +2790,36 @@ function newLogicDialog() {
   $('#dlg').classList.add('open');
 }
 function newLogicKeep() { const wp = PLAN && PLAN.weeks[curWeekIndex()]; if (!wp) return; ensureTs(); S.dayPlan['v:' + wp.week.start] = E.PLANVER; S.ts['dayPlan/v:' + wp.week.start] = new Date().toISOString(); save(); route(true); }
+/* Vorschlag statt automatischer Änderung (16.12.2026, Ollis Regel): Schlechter Check-in, Ermüdung, verpasste Schlüsseleinheit oder ein deutlich
+   härterer Tag ändern den Plan der laufenden Woche nie von selbst. Die App rechnet aus, was sie ändern würde, zeigt es oben in der Woche mit
+   Grund – und ändert erst nach „Ja“. „Nein“ wird gemerkt (dayPlan['dec:<Wochenstart>']) und nicht erneut gefragt. */
+let OFFER = null;
+function calcOffer() {
+  OFFER = null; if (!PLAN || !S.setupDone || !canAuto()) return;
+  const wp = PLAN.weeks[curWeekIndex()]; if (!wp || !wp.pending || !wp.pending.length) return;
+  const end = E.addD(wp.week.start, 6), days = P => P.weeks.flatMap(x => x.days).filter(d => d.date >= today && d.date <= end);
+  const sg = P => { const m = planSig(P); return JSON.stringify(days(P).map(d => m[d.date])); };
+  const txt = P => Object.fromEntries(days(P).map(d => [d.date, d.sessions.filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei']));
+  const mk = ids => { const st = plain(S), dk = 'dec:' + wp.week.start; st.dayPlan[dk] = Object.assign({}, st.dayPlan[dk], Object.fromEntries(ids.map(i => [i, 1]))); st.dayPlanFresh = true; return E.planAll(st, today, ACTS); };
+  try {
+    const base = mk([]), one = wp.pending.filter(r => sg(mk([r.id])) !== sg(base));   // nur Gründe nennen, die wirklich etwas ändern
+    const rs = one.length ? one : wp.pending, cand = mk(rs.map(r => r.id)); if (sg(cand) === sg(base)) return;
+    const a = txt(PLAN), b = txt(cand), items = Object.keys(b).sort().filter(d => a[d] !== b[d]).map(d => ({ date: d, from: a[d] || 'frei', to: b[d] }));
+    if (items.length) OFFER = { ws: wp.week.start, ids: rs.map(r => r.id), why: rs.map(r => r.txt), items };
+  } catch (e) { console.error(e); }
+}
+function offerCard() {
+  if (!OFFER) return '';
+  return `<div class="card warnsync" role="status"><strong>Soll der Plan angepasst werden?</strong> <span class="mut small">– bis du entscheidest, bleibt er, wie er ist.</span>
+    <p class="small"><strong>Grund:</strong> ${OFFER.why.map(esc).join(' ')}</p><p class="small"><strong>Vorschlag:</strong></p>
+    <ul class="small">${OFFER.items.map(c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}</ul>
+    <div class="row"><button class="btn sm pri" data-act="offerok">Ja, Plan anpassen</button><button class="btn sm" data-act="offerno">Nein, Plan so lassen</button></div></div>`;
+}
+function setDec(ws, ids, v) { S.dayPlan = S.dayPlan || {}; S.dayPlan['dec:' + ws] = Object.assign({}, S.dayPlan['dec:' + ws], Object.fromEntries(ids.map(i => [i, v]))); if (v) saveFresh(); else save(); }
+function decideOffer(v) { if (!OFFER) return; const o = OFFER; OFFER = null; setDec(o.ws, o.ids, v); route(true); toast(v ? 'Plan angepasst' : 'Plan bleibt, wie er ist'); }
 function planChgCard() {
   if (!PLANCHG || !PLANCHG.items || !PLANCHG.items.length) return '';
-  return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. wegen erledigter oder verpasster Einheiten, Check-in oder Abgleich mit einem anderen Gerät</span>
+  return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. durch den Abgleich mit einem anderen Gerät</span>
     <ul class="small">${PLANCHG.items.sort((a, b) => a.date < b.date ? -1 : 1).map(c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}</ul>
     <button class="btn sm" data-act="planchgok">Verstanden</button></div>`;
 }
@@ -2852,7 +2902,7 @@ function viewWeek() {
   }).join('');
   const goalLine = w.goal ? ` · ${esc(w.goal.name)}` : w.cGoal ? ` · ${esc(w.cGoal.name)} (C)` : '';
   const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
-  return unsynced + planChgCard() + newLogicCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
+  return unsynced + offerCard() + planChgCard() + newLogicCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
       <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
     <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
   ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
@@ -3111,7 +3161,9 @@ function axImpact(id) {
   const sim = [];
   if (a.date === today && PLAN) { const d = findDay(today); if (d) d.sessions.filter(s => !s.matched && ['rad', 'lauf', 'kraft'].includes(s.sport)).forEach((s, i) => sim.push({ id: 'sim' + i, sim: true, date: today, sport: s.sport, dur: Math.round((+s.min || 0) * 60), tss: +s.tss || 0, IF: s.IF, planType: s.subFromType || s.type, start: Math.floor(Date.parse(today + 'T20:00:00') / 1000) + i })); }
   const mk = keep => ACTS.map(x => { if (x.id !== id) return x; const n = Object.assign({}, x, { extra: true, keepPlan: keep }); delete n.ask; return n; }).concat(sim);
-  let p0, p1; try { const st = plain(S); p0 = E.planAll(st, T, mk(true)); p1 = E.planAll(st, T, mk(false)); } catch (e) { console.error(e); return null; }
+  let p0, p1; try { const st = plain(S); p0 = E.planAll(st, T, mk(true)); p1 = E.planAll(st, T, mk(false));
+    const w1 = p1.weeks[0], hid = 'hard:' + a.date;   // laufende Woche bleibt ohne Zustimmung stehen – für den Vorschlag so rechnen, als hättest du „Ja“ gesagt
+    if (w1 && (w1.pending || []).some(r => r.id === hid)) { const s1 = plain(S), dk = 'dec:' + w1.week.start; s1.dayPlan[dk] = Object.assign({}, s1.dayPlan[dk], { [hid]: 1 }); s1.dayPlanFresh = true; p1 = E.planAll(s1, T, mk(false)); } } catch (e) { console.error(e); return null; }
   const map = P => { const m = {}; P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= T) m[d.date] = { d, sig: d.sessions.map(x => [x.sport, x.title, x.min, x.tz || '', x.where || ''].join('/')).join(',') }; })); return m; };
   const m0 = map(p0), m1 = map(p1), ses = d => d && d.sessions.filter(x => x.sport !== 'event').length ? d.sessions.filter(x => x.sport !== 'event').map(x => `${x.title} (${H(x.min)} h)`).join(' + ') : 'frei';
   // Maßgeblich sind die nächsten zwei Wochen; spätere Wochen verschieben sich über die Fitness oft um Kleinigkeiten und werden ohnehin laufend neu geplant
@@ -3240,7 +3292,7 @@ function planRulesHtml() {
     <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
     <li><strong>Laufen:</strong> ein langer Lauf pro Woche – Start bei deinem Wert, je Belastungswoche 10 min länger bis zu deinem Höchstwert, in Entlastungswochen kürzer, in Aufbau und spezifischer Phase vor einem Rad-Hauptziel höchstens 2:30 h. Immer allein am Tag – kein Rad und keine Kraft davor oder danach, nie am Tag einer Schlüsseleinheit oder der langen Fahrt und nie am Tag davor. Kurze lockere Läufe (30–45 min) nur, wo sie keinen Radumfang kosten, z. B. am Ruhetag (optional) oder vor einer lockeren Radeinheit. <span class="mut">${q(R.lauflang)}</span></li>
     <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, locker weiterfahren direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Was am Stück gefahren wird, steht als ein Workout im Plan (z. B. „Sweet Spot 3×12 + 30 min locker“, „Heimweg + 30 min verlängert“) – so passt es zur Aufzeichnung deines Radcomputers. Fährst du einen Teil getrennt (z. B. Verlängerung auf der Rolle), wertet die App beide Aktivitäten zusammen aus. Ist ein Tag mit angehängtem lockeren Teil ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
-    <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. Der Check-in entscheidet: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
+    <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. <strong>In der laufenden Woche ändert die App nichts von selbst:</strong> Spricht etwas für eine Änderung (Check-in, Ermüdung, verpasste Schlüsseleinheit, deutlich härterer Tag als geplant), zeigt sie oben in der Woche Grund und Vorschlag, und du entscheidest. Ihre Regeln dafür: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
@@ -3991,8 +4043,8 @@ function hints() {
   const h = PLAN.hist, tsb = Math.round(h.ctl - h.atl);
   const bad = [0, 1, 2, 3].map(i => E.ciState((S.checkins || {})[E.addD(today, -i)])).filter(c => c.bad).length;
   const ciGood = E.ciState((S.checkins || {})[today]).good;
-  if (bad >= 3) out.push({ hi: true, t: 'Drei schlechte Check-ins in den letzten vier Tagen – ein Warnsignal für zu wenig Erholung. Die App plant bis übermorgen nur kurz und locker; im Coach besprechen, wenn es anhält.' });
-  else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber unauffällig – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne unauffälligen Check-in hat die App Schlüsseleinheiten verschoben – mit einem unauffälligen Check-in (kein Wert unter 3) bleibt der Plan stehen.` });
+  if (bad >= 3) out.push({ hi: true, t: 'Drei schlechte Check-ins in den letzten vier Tagen – ein Warnsignal für zu wenig Erholung. Empfehlung: bis übermorgen nur kurz und locker; im Coach besprechen, wenn es anhält.' });
+  else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber unauffällig – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne unauffälligen Check-in (kein Wert unter 3) empfiehlt die App, Schlüsseleinheiten zu verschieben – du entscheidest.` });
   const wp = PLAN.weeks[curWeekIndex()];
   if (wp) wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
   [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push(x.more.items.some(it => it.must) ? { hi: true, t: `${i ? 'Nächste' : 'Diese'} Woche MUSS mehr Zeit her: die lange Ausfahrt fehlt die zweite Woche in Folge – Details im Kasten unter der Wochenbegründung.` } : { hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
@@ -4184,10 +4236,10 @@ function ciCard() {
   const ci = (S.checkins || {})[today] || {};
   const scale = (k) => `<div class="scale" role="group">${[1, 2, 3, 4, 5].map(v => `<button class="sc${+ci[k] === v ? ' on' : ''}" data-act="ci" data-k="${k}" data-v="${v}" aria-pressed="${+ci[k] === v}">${v}</button>`).join('')}</div>`;
   const cs = E.ciState(ci);
-  const ok = ci.sick ? 'Krank gemeldet: heute Ruhetag. Bei Fieber oder Beschwerden im ganzen Körper nicht trainieren und ärztlich abklären lassen.'
-    : ci.pain ? 'Schmerzen gemeldet: heute nur locker Rad – kein Lauf, keine Kraft, keine Schlüsseleinheit. Halten die Schmerzen an, abklären lassen.'
-    : cs.bad ? 'Check-in schlecht (Beine ≤ 2 oder zwei Werte ≤ 2): heute keine Schlüsseleinheit, die App hat die Woche umgeplant.'
-    : (ci.sleep || ci.legs) ? 'Danke – der Check-in hat Vorrang vor der Form-Kurve und fließt ins Coach-Gespräch ein. Erst Werte von 2 oder darunter ändern den Plan.' : '';
+  const ok = ci.sick ? 'Krank gemeldet: Empfehlung heute Ruhetag. Bei Fieber oder Beschwerden im ganzen Körper nicht trainieren und ärztlich abklären lassen.'
+    : ci.pain ? 'Schmerzen gemeldet: Empfehlung heute nur locker Rad – kein Lauf, keine Kraft, keine Schlüsseleinheit. Halten die Schmerzen an, abklären lassen.'
+    : cs.bad ? 'Check-in schlecht (Beine ≤ 2 oder zwei Werte ≤ 2): Empfehlung heute keine Schlüsseleinheit. ' + (OFFER && OFFER.ids.some(i => i.startsWith('ci:')) ? 'Was sich ändern würde, steht oben – du entscheidest.' : 'Der Plan ändert sich nicht ohne deine Zustimmung.')
+    : (ci.sleep || ci.legs) ? 'Danke – der Check-in hat Vorrang vor der Form-Kurve und fließt ins Coach-Gespräch ein. Erst bei Werten von 2 oder darunter schlägt die App eine Planänderung vor.' : '';
   const done = ci.sick || (ci.sleep && ci.legs && ci.stress);
   const sum = ci.sick ? 'krank' : [['sleep', 'Schlaf'], ['legs', 'Beine'], ['stress', 'Kopf']].map(([k, n]) => n + ' ' + (ci[k] || '–')).join(' · ') + (ci.pain ? ' · Schmerzen' : '');
   return `<details class="card ci" id="checkin"${done ? '' : ' open'}><summary><h2>Check-in heute</h2>${done ? `<span class="small mut">${esc(sum)} · ändern</span>` : ''}</summary><p class="small mut">1 = sehr schlecht · 3 = normal, nichts Besonderes · 5 = sehr gut – dauert 10 Sekunden und fließt in Planung und Coach ein.</p>
@@ -4288,7 +4340,7 @@ Grundsätze:
 - Der Check-in hat Vorrang vor der Form (Saw et al. 2016): Bei gutem Check-in ist eine Form unter −30 nur ein Hinweis; −30 ist eine Faustregel. Verpasste Schlüsseleinheiten nicht um jeden Preis nachholen – Trainingsschulden gibt es nicht. Höchstens zwei harte Reize pro Woche; eine lange Fahrt mit späten Intervallen oder Renntempo zählt als harter Reiz.
 - Weise von dir aus auf Risiken hin: Übertraining (Form/TSB lange unter −30, schlechte Check-ins mehrere Tage), Schlafmangel, zu wenig Energie und Kohlenhydrate bei langen Fahrten, Schmerzen.
 - Keine Diagnosen. Bei Schmerzen, Fieber, Brustschmerz, Schwindel oder anhaltenden Beschwerden: Training pausieren und ärztlich abklären lassen.
-- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
+- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
 - Ändern kannst du nichts direkt. Für Änderungen rufe das Werkzeug aenderung_vorschlagen auf; der Athlet bestätigt per Knopf. Behaupte nie, etwas sei schon geändert. Schlage nur vor, was wirklich hilft – lieber eine gezielte Änderung als viele.
 - Hol dir Daten mit den Werkzeugen, bevor du über Aktivitäten, Fitness oder Wochen urteilst, und sag nur „ich habe abgefragt“, wenn du das Werkzeug in dieser Antwort wirklich aufgerufen hast. Hochgeladene Dateien aus früheren Saisons findest du mit aktivitaeten und tage = 1000; Tests erkennst du an Dateinamen wie „FTP“ oder „Test“ und an den Bestleistungen (FTP ≈ 95 % der besten 20 min).
 - FTP: Maßgeblich ist ftpReferenz (letzter Test). Bestleistungen aus dem Training zählen nur als bestätigter Maximalversuch (ftpAusTrainingBestaetigt: Test, Markierung durch den Athleten oder durchgehend hart gefahren mit Puls ≥ 94 % des Schwellenpulses). Harte Abschnitte jeder Fahrt (Dauer, Watt, Puls) liefert aktivitaeten unter hardeAbschnitte. Nenne nie eine FTP-Schätzung aus Grundlagenfahrten; die liegt zwangsläufig zu niedrig. Eine niedrigere FTP nur nach einem neuen Test.
@@ -4507,7 +4559,7 @@ document.addEventListener('click', e => {
   else if (a === 'axextra') axExtra(b.dataset.id);
   else if (a === 'axmatch') { const x = ACTS.find(y => y.id === b.dataset.id), s = findSession(b.dataset.sid); if (x && s) { closeDlg(); axSet(x, { ask: null, extra: null, keepPlan: null, planType: s.subFromType || s.type, name: ($('#axN') && $('#axN').value.trim()) || null }).then(() => { toast('Abgehakt: ' + s.title); setTimeout(askNext, 400); }); } }
   else if (a === 'axdrop') { if (b.dataset.armed) { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Nicht übernommen'); setTimeout(askNext, 400); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich verwerfen?'; } }
-  else if (a === 'axkeep') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const keep = b.dataset.v === '1'; closeDlg(); axSet(x, { ask: null, extra: true, keepPlan: keep || null }).then(() => { toast(keep ? 'Gespeichert – Plan bleibt unverändert' : 'Gespeichert – Plan berücksichtigt die Aktivität'); setTimeout(askNext, 400); }); } }
+  else if (a === 'axkeep') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const keep = b.dataset.v === '1'; closeDlg(); axSet(x, { ask: null, extra: true, keepPlan: keep || null }).then(() => { const wp = PLAN && PLAN.weeks[curWeekIndex()], hid = 'hard:' + x.date; if (!keep && wp && (wp.pending || []).some(r => r.id === hid)) { setDec(wp.week.start, [hid], 1); route(true); } toast(keep ? 'Gespeichert – Plan bleibt unverändert' : 'Gespeichert – Plan berücksichtigt die Aktivität'); setTimeout(askNext, 400); }); } }
   else if (a === 'axnext') askNext(true);
   else if (a === 'axcheck') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { closeDlg(); axSet(x, { ask: 'plan', extra: true, plan: null }).then(() => axImpactDialog(x)); } }
   else if (a === 'donemark' || a === 'doneedit') { const s = findSession(b.dataset.sid); if (s) doneDialog(s); }
@@ -4540,7 +4592,9 @@ document.addEventListener('click', e => {
   else if (a === 'newlogic') newLogicDialog();
   else if (a === 'newlogicno') { closeDlg(); newLogicKeep(); }
   else if (a === 'newlogicok') { closeDlg(); saveFresh(); route(true); toast('Woche mit der verbesserten Planung geplant'); }
-  else if (a === 'planchgok') { PLANCHG = null; try { localStorage.removeItem('tp-planchg'); } catch (e) { } route(true); }
+  else if (a === 'planchgok') { PLANCHG = null; try { localStorage.removeItem('tp-planchg2'); } catch (e) { } route(true); }
+  else if (a === 'offerok') decideOffer(1);
+  else if (a === 'offerno') decideOffer(0);
   else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
   else if (a === 'storechange') { if (STORE) { STORE.reset(); location.hash = '#speicher'; route(); } }
   else if (a === 'restoreok') doRestore();
