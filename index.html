@@ -2465,7 +2465,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '16.12.2026 b';
+const APP_VERSION = '16.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2713,6 +2713,7 @@ async function saveChat() {
 /* ---------- Planung ---------- */
 function replan() {
   if (PEND || AVD) return;   // offene Rückfrage oder Verfügbarkeit in Bearbeitung: Plan bleibt beim bestätigten Stand
+  applyFix();
   stampChanges();     // eigene Änderungen bekommen jetzt ihren Zeitstempel; was replan selbst schreibt, nicht
   // Bezugsdatum für „Aktuell Stunden/Woche“: ab hier wächst der Umfang Belastungswoche für Belastungswoche
   if (S.setupDone && !S.profile.hoursDate && canAuto()) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
@@ -2745,6 +2746,21 @@ function inputStamp() {
   ACTS.forEach(a => { const t = Math.max(+a.edited || 0, +a.fe || 0); if (t > 1e12) { const iso = new Date(t).toISOString(); if (iso > m) m = iso; } });
   return m || S.ts0 || S.updated || new Date().toISOString();
 }
+/* Wiederherstellung aus dem Chat (16.12.2026 c): dayPlan['fix:<Wochenstart>'] = { tage: { <Schlüssel>: Wert } } gilt, solange du den Tag danach
+   nicht selbst geändert hast (eigene Änderungen tragen einen neueren Zeitstempel). Nötig, weil ein noch offenes Gerät mit alter App-Version
+   den wiederhergestellten Tag unter demselben Zeitstempel wieder überschreiben konnte. */
+function applyFix() {
+  const dp = S.dayPlan; if (!dp || !S.ts) return; let n = 0;
+  stampChanges();   // offene eigene Änderungen zuerst stempeln, damit sie Vorrang haben
+  Object.keys(dp).filter(k => k.startsWith('fix:')).forEach(k => {
+    const t = Date.parse(S.ts['dayPlan/' + k] || ''); if (!t || !dp[k] || !dp[k].tage) return; const to = new Date(t + 1).toISOString();
+    Object.keys(dp[k].tage).forEach(d => { const v = dp[k].tage[d], p = 'dayPlan/' + d, cur = S.ts[p] || '';
+      if (cur > to || (cur === to && JSON.stringify(dp[d]) === JSON.stringify(v))) return; dp[d] = plain(v); S.ts[p] = to; n++; });
+  });
+  if (!n) return;
+  BASE = snapS(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
+  if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); }
+}
 function keepDays() {
   const user = FRESH; FRESH = false;
   if (!PLAN || !S.setupDone || !canAuto()) return;
@@ -2767,7 +2783,7 @@ function keepDays() {
   const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; stp(ak); n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
   if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; stp(nk); n++; }
-  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|dec):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
+  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|dec|fix):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
   if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg2', JSON.stringify(PLANCHG)); } catch (e) { } }
 }
