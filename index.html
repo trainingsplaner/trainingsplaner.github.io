@@ -135,7 +135,7 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 #dlg .in{background:var(--card);width:min(720px,100%);max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:18px 18px 28px}
 @media(min-width:700px){#dlg{align-items:center}#dlg .in{border-radius:16px}}
 #dlg h2{font-size:32px;margin:4px 0}
-.diffl li{margin:5px 0}.diffl summary{cursor:pointer;padding:6px 0}
+.diffl li{margin:5px 0}
 .steplist{display:grid;gap:4px;margin:10px 0}
 .steplist div{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:8px;font-size:15px;padding:6px 0;border-bottom:1px solid var(--line)}
 .steplist b{white-space:nowrap}
@@ -2466,7 +2466,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '16.12.2026 d';
+const APP_VERSION = '16.12.2026 e';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3178,11 +3178,10 @@ function axImpact(id) {
   let p0, p1; try { const st = plain(S); p0 = E.planAll(st, T, mk(true)); p1 = E.planAll(st, T, mk(false));
     const w1 = p1.weeks[0], hid = 'hard:' + a.date;   // laufende Woche bleibt ohne Zustimmung stehen – für den Vorschlag so rechnen, als hättest du „Ja“ gesagt
     if (w1 && (w1.pending || []).some(r => r.id === hid)) { const s1 = plain(S), dk = 'dec:' + w1.week.start; s1.dayPlan[dk] = Object.assign({}, s1.dayPlan[dk], { [hid]: 1 }); s1.dayPlanFresh = true; p1 = E.planAll(s1, T, mk(false)); } } catch (e) { console.error(e); return null; }
-  // Maßgeblich sind die nächsten zwei Wochen; spätere Wochen verschieben sich über die Fitness oft um Kleinigkeiten und werden ohnehin laufend neu geplant
-  const all = dayDiff(p0, p1, T), near = E.addD(T, 13);
-  const changes = all.filter(c => c.date <= near), later = all.length - changes.length;
+  // Maßgeblich ist der Rest dieser Woche (nächste nur mit eingetragener Verfügbarkeit); Späteres wird ohnehin noch geplant
+  const changes = dayDiff(p0, p1, T, diffTo());
   const n0 = new Set(p0.weeks.slice(0, 2).flatMap(w => w.notes)), notes = p1.weeks.slice(0, 2).flatMap(w => w.notes).filter(n => !n0.has(n)).slice(0, 1);   // der erste neue Hinweis nennt meist den Grund
-  return { T, changes, notes: changes.length ? notes : [], later, sim: sim.length };
+  return { T, changes, notes: changes.length ? notes : [], sim: sim.length };
 }
 async function axSet(a, ch) { Object.assign(a, ch); Object.keys(ch).forEach(k => { if (ch[k] == null) delete a[k]; }); await storeAct(a, true); replan(); route(true); }
 async function axExtra(id) {
@@ -3199,9 +3198,9 @@ function axImpactDialog(a, r) {
   const wd = dt => E.DOW[(E.pD(dt).getDay() + 6) % 7] + ' ' + dfmt(dt), max = 6;
   const tomorrow = r.T > today;
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">Zusätzliche Aktivität</span><button class="btn sm" data-act="axlater" data-id="${esc(a.id)}">Später</button></div>
-    <h2 id="dlgT">${r.changes.length ? 'Der Plan würde sich ändern' : 'Keine Änderungen am Plan in den nächsten zwei Wochen'}</h2>
+    <h2 id="dlgT">${r.changes.length ? 'Der Plan würde sich ändern' : 'Keine Änderungen am aktuellen Plan'}</h2>
     <div class="mut">${esc(actName(a))} · ${axHead(a)}</div>
-    ${r.changes.length ? `<p class="small"><strong>Mit dieser Belastung würde die App ${tomorrow ? 'ab morgen ' : ''}so planen:</strong></p><ul class="small">${r.changes.slice(0, max).map(c => `<li><strong>${wd(c.date)}:</strong> ${esc(c.from)} → <strong>${esc(c.to)}</strong></li>`).join('')}${r.changes.length > max ? `<li>… und ${r.changes.length - max} weitere Tage</li>` : ''}</ul>${r.later ? `<p class="small mut">Dazu kleine Verschiebungen in späteren Wochen (${r.later} ${r.later === 1 ? 'Tag' : 'Tage'}).</p>` : ''}` : ''}
+    ${r.changes.length ? `<p class="small"><strong>Mit dieser Belastung würde die App ${tomorrow ? 'ab morgen ' : ''}so planen:</strong></p><ul class="small">${r.changes.slice(0, max).map(c => `<li><strong>${wd(c.date)}:</strong> ${esc(c.from)} → <strong>${esc(c.to)}</strong></li>`).join('')}${r.changes.length > max ? `<li>… und ${r.changes.length - max} weitere Tage</li>` : ''}</ul>` : ''}
     ${r.notes.length ? `<p class="small"><strong>Grund laut Planung${tomorrow ? ' für morgen' : ''}:</strong> ${r.notes.map(esc).join(' ')}</p>` : ''}
     ${tomorrow && r.sim ? '<p class="small mut">Angenommen ist, dass du die übrigen Einheiten von heute wie geplant machst. Die Belastung eines Tages rechnet die App ab dem Folgetag ein.</p>' : ''}
     <div class="row"><button class="btn pri" data-act="axkeep" data-id="${esc(a.id)}" data-v="0">Ja, Plan anpassen</button><button class="btn" data-act="axkeep" data-id="${esc(a.id)}" data-v="1">Nein, Plan nicht ändern</button></div>
@@ -3223,13 +3222,9 @@ function dayDiff(P, Q, from, to) {
   Object.keys(Object.assign({}, a, b)).sort().forEach(date => { let f = txt(a[date]), t = txt(b[date]); if (f === t) { f = txt(a[date], true); t = txt(b[date], true); } if (f !== t) out.push({ date, from: f, to: t }); });
   return out;
 }
-/* Liste dazu: diese und nächste Woche direkt, alles Spätere aufklappbar */
-function diffHtml(items) {
-  const li = c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → <strong>${esc(c.to)}</strong></li>`, end = E.addD(E.monday(today), 13);
-  let n = items.filter(c => c.date <= end).length; if (!n) n = Math.min(items.length, 7); if (items.length - n === 1) n++;
-  const rest = items.slice(n), cap = 60;
-  return `<ul class="small diffl">${items.slice(0, n).map(li).join('')}</ul>${rest.length ? `<details class="small diffl"><summary>${rest.length} weitere Tage ab ${dfmt(rest[0].date)} anzeigen</summary><ul>${rest.slice(0, cap).map(li).join('')}${rest.length > cap ? `<li>… und ${rest.length - cap} weitere</li>` : ''}</ul></details>` : ''}`;
-}
+/* Bis wohin? Rest dieser Woche; die nächste nur, wenn ihre Verfügbarkeit schon eingetragen ist – sonst wird sie ohnehin noch einmal geplant (16.12.2026 e) */
+function diffTo() { const m = E.monday(today); return E.addD(m, S.weekAvail && S.weekAvail[E.addD(m, 7)] ? 13 : 6); }
+const diffHtml = items => `<ul class="small diffl">${items.map(c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → <strong>${esc(c.to)}</strong></li>`).join('')}</ul>`;
 function planSig(P) { const m = {}; if (P) P.weeks.forEach(wp => wp.days.forEach(d => { if (d.date >= today) m[d.date] = d.sessions.map(x => [x.sport, x.title, x.min, x.tz || '', x.where || ''].join('/')).join(','); })); return m; }
 /* Verfügbarkeit (13.12.2026, Ollis Wunsch): Auf der Seite Verfügbarkeit fragt die App nicht nach jeder Zwischeneingabe. Die Änderungen werden
    gespeichert, der Plan bleibt aber beim bestätigten Stand (AVD = Entwurf mit Stand vor der ersten Änderung). Die Rückfrage kommt einmal für
@@ -3255,14 +3250,14 @@ function settingChanged(reason, snap, final) {
   let cand = null, base = null; try { cand = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); base = E.planAll(Object.assign(JSON.parse(snap), { dayPlanFresh: true }), today, ACTS); } catch (e) { }
   const a = planSig(base || PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
   const zk = p => ['ftp', 'lthr', 'hrMax', 'runThreshold'].map(k => String(p[k])).join('|'), zones = zk(JSON.parse(snap).profile) !== zk(S.profile);   // Watt-/Pulsvorgaben aller Einheiten
-  const items = ch.length ? dayDiff(PLAN, cand) : [];   // verglichen mit dem Plan, den du gerade siehst – genau das bringt „Ja“
-  if (cand && !items.length && !zones) { save(); return; }
+  const all = ch.length ? dayDiff(PLAN, cand) : [], to = diffTo(), items = all.filter(c => c.date <= to);   // verglichen mit dem Plan, den du gerade siehst – genau das bringt „Ja“
+  if (cand && !all.length && !zones) { save(); return; }
   PEND = { snap };
   $('#dlgIn').innerHTML = `<span class="tag">Plan anpassen?</span>
     <h2 id="dlgT">Soll der Plan angepasst werden?</h2>
     ${Array.isArray(reason) ? (reason.length === 1 ? `<p><strong>Geändert:</strong> ${esc(reason[0])}</p>` : `<p><strong>Geändert:</strong></p><ul class="small">${reason.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`) : `<p><strong>Geändert:</strong> ${esc(reason)}</p>`}
     ${zones ? '<p class="small mut">Das ändert die Watt- bzw. Pulsvorgaben aller kommenden Einheiten.</p>' : ''}
-    ${items.length ? `<p><strong>Das ändert sich im Plan</strong> <span class="small mut">(${items.length} ${items.length === 1 ? 'Tag' : 'Tage'}, bisher → neu)</span></p>${diffHtml(items)}` : ''}
+    ${items.length ? `<p><strong>Das ändert sich im Plan</strong> <span class="small mut">(${items.length} ${items.length === 1 ? 'Tag' : 'Tage'}, bisher → neu)</span></p>${diffHtml(items)}` : all.length ? `<p class="small">${to > E.addD(E.monday(today), 6) ? 'Diese und nächste Woche bleiben gleich' : 'Diese Woche bleibt gleich'} – es ändern sich nur spätere Wochen.</p>` : ''}
     <div class="row"><button class="btn pri" data-act="pendok">Ja, Plan anpassen</button><button class="btn" data-act="pendno">Nein, zurücknehmen</button></div>`;
   $('#dlg').classList.add('open');
 }
