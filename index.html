@@ -378,6 +378,7 @@ const REF = {
   knie: 'Reviews zu patellofemoralem Schmerz: Kräftigung von Hüftabduktoren/-außenrotatoren plus Quadrizeps wirkt in der Behandlung. Vorbeugung ist eine Übertragung, nicht direkt belegt.',
   interf: 'Wilson et al. 2012 (Meta-Analyse): Laufen parallel zum Krafttraining bremst Kraftzuwachs stärker als Radfahren.',
   praxis: 'Trainerpraxis, keine harte Studienlage.',
+  lrvor: 'Laufen belastet die Muskulatur durch die bremsende (exzentrische) Arbeit stärker als Radfahren (u. a. Burt 2013, Univ. Chester; Eur J Appl Physiol 2025). Nach solchen Muskelschäden blieb der Sauerstoffbedarf beim Radfahren unter maximaler Belastung unverändert, beim Laufen nicht – eine lockere lange Fahrt am Tag nach dem langen Lauf ist daher vertretbar; die Reihenfolge Rad vor Lauf bleibt die erste Wahl. Für Ultra-Rennen ist Fahren mit vorermüdeten Beinen zudem spezifisch (Trainerpraxis).',
   lauflang: 'Trainerpraxis: langer Lauf schrittweise auf 2–3 h (u. a. Vigil, Daniels); darüber wenig Zusatznutzen bei mehr Erholungsbedarf. Als Nebenziel zum Rad wird er in Aufbau und spezifischer Phase vor einem Rad-Hauptziel bei höchstens 2:30 h gehalten. Sprünge von mehr als 30 % im Laufumfang innerhalb von zwei Wochen gingen bei Laufeinsteigern mit mehr Verletzungen einher (Nielsen et al. 2014, JOSPT).',
   ruhe: 'Trainerpraxis (u. a. Friel, Carmichael): mindestens ein ganzer Ruhetag pro Woche, in Entlastungswochen zwei; harte Tage hart, lockere Tage locker. Erholung ist Voraussetzung für Anpassung (Kellmann et al. 2018, Konsensus IJSPP) – eine Studie zur optimalen Zahl der Ruhetage gibt es nicht.',
   micro: 'Stanley et al. 2013, Sports Med: Erholung des Herz-Kreislauf-Systems nach Belastung dauert bis zu 48 h und ist sehr individuell; Trainer sollen Mikrozyklen danach strukturieren. Hart/locker im Wechsel ist bewährte Trainerpraxis.',
@@ -950,9 +951,14 @@ function planWeek0(st, w, today, ctx) {
     // ---------- 1. Tagesrollen festlegen ----------
     const pastHard = ctx.pastHard || [];
     const shareL = { base: .30, build: .30, peak: .35, taper: .30, trans: .35 }[w.phase] || .3;
-    const longSlot = (d, minL) => { const x = D(d); return x && open(x) && !x.fixedDay && !x.noQ && !(ctx.noQToday && x.date === today) && !(ctx.lightUntil && x.date <= ctx.lightUntil) ? x.slots.filter(s => outdoorOk(s) && s.max >= (minL || 120)).sort((a, b) => b.max - a.max)[0] : null; };
+    /* Festgelegte Tage (19.12.2026, Ollis Wunsch: Wochenende tauschen wegen Familie oder Wetter): „Tag anpassen“ →
+       „Lange Ausfahrt an diesem Tag“ (ex.longHere) bzw. „Langer Lauf an diesem Tag“ (ex.lrHere). Die App legt die Einheit dorthin,
+       wenn das Zeitfenster passt; sonst plant sie wie bisher und sagt es. Am Tag nach dem festgelegten langen Lauf keine Schlüsseleinheit. */
+    const pinAt = k => days.findIndex(x => open(x) && x.ex && x.ex[k]);
+    const longPinD = pinAt('longHere'), lrPinD = pinAt('lrHere');
+    const longSlot = (d, minL) => { const x = D(d); return x && open(x) && !x.fixedDay && !x.noQ && d !== lrPinD && !(ctx.noQToday && x.date === today) && !(ctx.lightUntil && x.date <= ctx.lightUntil) ? x.slots.filter(s => outdoorOk(s) && s.max >= (minL || 120)).sort((a, b) => b.max - a.max)[0] : null; };
     const keySlot = (d, kt) => {
-      const x = D(d); if (!x || !open(x) || x.fixedDay) return null;
+      const x = D(d); if (!x || !open(x) || x.fixedDay || d === lrPinD) return null;
       if (ctx.fatigueUntil && x.date <= ctx.fatigueUntil) return null;
       if (x.noQ || (ctx.noQToday && x.date === today)) return null;
       const T = BIKE[kt]; const c = [];
@@ -972,7 +978,8 @@ function planWeek0(st, w, today, ctx) {
     if (hardIn.length) { keys.splice(Math.max(0, keys.length - (hardIn.length - fixedTest.filter(i => i >= 0 && i <= 6 && keyList(w, st).includes('ftp')).length))); notes.push(`Eigene${hardIn.length > 1 ? ' harte Termine ersetzen' : 'r harter Termin ersetzt'} diese Woche ${hardIn.length > 1 ? 'Schlüsseleinheiten' : 'eine Schlüsseleinheit'} – zwei harte Reize mehr wären zu viel.`); }
     const wantLong = !hasC && w.kind !== 'race' && !ctx.longDone && fixedLong == null;
     const b2bWanted = w.phase === 'peak' && w.kind === 'load' && P.backToBack;
-    const Lc = wantLong ? [0, 1, 2, 3, 4, 5, 6].filter(d => longSlot(d)) : [null];
+    let Lc = wantLong ? [0, 1, 2, 3, 4, 5, 6].filter(d => longSlot(d)) : [null];
+    if (wantLong && longPinD >= 0) { if (longSlot(longPinD)) Lc = [longPinD]; else notes.push(`Lange Ausfahrt am ${DOWL[longPinD]}: Dort gibt es kein Zeitfenster draußen von mindestens 2 h – die App legt sie auf den bestmöglichen anderen Tag.`); }
     if (wantLong && !Lc.length) { Lc.push(null); notes.push('Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.'); }
     const kDays = keys.map(kt => [0, 1, 2, 3, 4, 5, 6].filter(d => keySlot(d, kt)));
     /* Tag der langen Fahrt aus der Verfügbarkeit: je mehr Zeit draußen (bis zur gewünschten Länge), desto besser; der Tag mit dem
@@ -988,6 +995,7 @@ function planWeek0(st, w, today, ctx) {
         if (fixedTest.includes(f) && (L === f - 1 || B === f - 1)) return;
       }
       if (fixedLong != null && ks.includes(fixedLong + 1)) return;
+      if (lrPinD >= 0 && ks.includes(lrPinD + 1)) return;            // nie Schlüsseleinheit am Tag nach dem festgelegten langen Lauf
       // harte Regeln
       for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) if (Math.abs(ks[i] - ks[j]) < 2) return;
       for (let i = 0; i < ks.length; i++) {
@@ -1155,7 +1163,10 @@ function planWeek0(st, w, today, ctx) {
         const rideType = ['preQ', 'preT'].includes(x.role) ? 'recov' : 'lit';
         const krOk = KRS > 0 && !x.lightOnly && x.role !== 'preT' && !(nx && nx.role === 'preT');
         const runOk = !x.noRun && x.role !== 'preT';
-        const lrOk = runOk && wantLR && !x.lightOnly && !keep && !['preQ', 'preL', 'preT'].includes(x.role);   // langer Lauf nie am Tag vor Schlüsseleinheit, Test oder langer Fahrt
+        // langer Lauf nie am Tag vor Schlüsseleinheit oder Test. Am Tag vor der langen Fahrt erlaubt, aber nachrangig (19.12.2026, Ollis Zustimmung):
+        // die lange Fahrt ist locker, und Radfahren leidet unter der Ermüdung vom Laufen deutlich weniger als Laufen selbst (REF.lrvor).
+        const lrPinned = d === lrPinD;
+        const lrOk = runOk && wantLR && !x.lightOnly && (lrPinned || (lrPinD < 0 && !keep && !['preQ', 'preT'].includes(x.role)));
         const krPen = (x.hin ? 20 : 0) + (x.role === 'preL' ? 10 : x.role === 'preQ' ? 2 : 0);   // Pendeltag nur als Notlösung (Ollis Festlegung)
         const other = sl => slots.filter(s2 => s2.id !== sl.id && x.commuteDay && grp(s2.tz) !== grp(sl.tz));   // Autotag: morgens und abends je eine Einheit
         if (x.hin && !keep) {                                           // mit dem Rad pendeln (hin + Heimweg, auf Wunsch verlängert)
@@ -1184,9 +1195,10 @@ function planWeek0(st, w, today, ctx) {
         });
         if (lrOk) slots.filter(sl => sl.run).forEach(sl => {
           const m = Math.min(lrMin, Math.floor(sl.max / 5) * 5); if (m < Math.max(45, lrMin * .8)) return;   // höchstens 20 % kürzer als geplant
-          o.push({ k: 'lrun', rs: sl.id, run: m, lr: m / lrMin, sc: 0 });
+          o.push({ k: 'lrun', rs: sl.id, run: m, lr: m / lrMin, sc: x.role === 'preL' && !lrPinned ? -8 : 0 });
           // langer Lauf immer allein am Tag – kein Rad, keine Kraft davor oder danach (Ollis Festlegung 13.12.2026: Laufen belastet ihn als Radfahrer stärker)
         });
+        if (lrPinned && o.some(q => q.k === 'lrun')) return o.filter(q => q.k === 'lrun');   // festgelegter Tag: nur der lange Lauf
         return o;
       });
       if (ctx.prevPlan) {   // laufende Woche: Tage, die wie bisher geplant bleiben können, bekommen einen Bonus (Stabilität)
@@ -1275,7 +1287,7 @@ function planWeek0(st, w, today, ctx) {
           const long = op.k.startsWith('lrun');
           const type = long ? (op.run >= 60 ? 'long' : 'easy') : (w.phase === 'build' || w.phase === 'peak') && srN === 0 ? 'strides' : 'easy';
           const r = add(x, S_(op.rs), mkRun(type, op.run, tp, { where: 'draussen' }));
-          if (!long) srN++;
+          if (!long) srN++; else r.lrun = true;
           if (n.rest) { r.optional = true; r.why += ' Ruhetag: Dieser kurze Lauf ist optional – lass ihn weg, wenn du dich nicht frisch fühlst.'; }
         }
         if (op.sl && ['ride', 'kraft+ride', 'run+ride', 'lrun+ride'].includes(op.k)) add(x, S_(op.sl), mkBike(op.type, op.bike, null, { where: S_(op.sl).where, roleWhy: why }));
@@ -1283,8 +1295,9 @@ function planWeek0(st, w, today, ctx) {
         if (x.commuteDay && x.commuteMode !== 'rad') x.commuteMode = 'auto';
       });
       // Hinweise: was fehlt und warum
-      const placedLR = days.some(x => x.sessions.some(q => q.sport === 'lauf' && q.type === 'long'));
-      if (wantLR && !placedLR) notes.push(`Langer Lauf (${fmtH(lrMin)} h): diese Woche kein passender Tag – er braucht ein Zeitfenster dieser Länge und liegt nie am Tag vor einer Schlüsseleinheit, einem Test oder der langen Fahrt. Er weicht nur, wenn er mehr als 2 h Radumfang gekostet hätte.`);
+      const placedLR = days.some(x => x.sessions.some(q => q.sport === 'lauf' && (q.type === 'long' || q.lrun)));
+      if (wantLR && lrPinD >= 0 && !D(lrPinD).sessions.some(q => q.lrun)) notes.push(`Langer Lauf am ${DOWL[lrPinD]}: passt dort nicht – er braucht ein Zeitfenster mit Laufen von mindestens ${fmtH(Math.max(45, Math.ceil(lrMin * .8)))} h und keinen Test am Folgetag. Die App plant ihn wie sonst.`);
+      if (wantLR && !placedLR && lrPinD < 0) notes.push(`Langer Lauf (${fmtH(lrMin)} h): diese Woche kein passender Tag – er braucht ein Zeitfenster dieser Länge und liegt nie am Tag vor einer Schlüsseleinheit oder einem Test. Er weicht nur, wenn er mehr als 2 h Radumfang gekostet hätte.`);
       if (KRS && krN < KRS) notes.push(krN ? 'Diese Woche eine statt zwei Krafteinheiten: Für die zweite gibt es keinen Tag, der nicht Radumfang, den langen Lauf oder den Ruhetag kostet. In Studien wurde Kraft mit zwei Einheiten pro Woche aufgebaut und mit einer gehalten (Rønnestad et al. 2010) – mit einer pro Woche baut sie langsamer auf.'
         : 'Krafttraining: diese Woche kein passender Tag (nicht am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nicht vor einem Test) – oder jeder mögliche Tag hätte Radumfang gekostet.');
       if (restNeed && !days.some(x => x.restDay)) notes.push('Diese Woche ohne Ruhetag: Mit einem freien Tag wäre das Wochenziel in deinen Zeitfenstern nicht erreichbar. Halte dafür die lockeren Tage wirklich locker. ' + REF.ruhe);
@@ -1718,7 +1731,7 @@ function compliance(s, a, date, today) {
 }
 /* Stand der Planungslogik: ändert sich die Logik, werden gespeicherte KÜNFTIGE Tage einmal neu geplant (vergangene nie). Bei
    Planungsänderungen hochzählen. */
-const PLANVER = '2026-12-14d';
+const PLANVER = '2026-12-19a';
 function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const full = planWeek(st, w, w.start, {});
   // Heute schon trainiert (irgendeine Aktivität von heute): Der Tag gilt als begonnen und bleibt, wie er gespeichert ist – neu geplant
@@ -3238,6 +3251,7 @@ function avBar() {
     <div class="row" style="margin-top:8px"><button class="btn pri" data-act="avdone">Fertig – Plan prüfen</button></div></div>` : '';
 }
 function avFinish() { if (!AVD) return; const d = AVD; AVD = null; AVPREV = null; avBar(); settingChanged(d.reasons, d.snap, true); }
+let SHOWD = [];   // Tage, die die Rückfrage auf jeden Fall zeigt (Tausch/Festlegung, auch in späteren Wochen)
 function settingChanged(reason, snap, final) {
   if (!S.setupDone || !PLAN || !snap) { save(); return; }
   if (!final && onAvail() && !PEND) {
@@ -3250,7 +3264,7 @@ function settingChanged(reason, snap, final) {
   let cand = null, base = null; try { cand = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); base = E.planAll(Object.assign(JSON.parse(snap), { dayPlanFresh: true }), today, ACTS); } catch (e) { }
   const a = planSig(base || PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
   const zk = p => ['ftp', 'lthr', 'hrMax', 'runThreshold'].map(k => String(p[k])).join('|'), zones = zk(JSON.parse(snap).profile) !== zk(S.profile);   // Watt-/Pulsvorgaben aller Einheiten
-  const all = ch.length ? dayDiff(PLAN, cand) : [], to = diffTo(), items = all.filter(c => c.date <= to);   // verglichen mit dem Plan, den du gerade siehst – genau das bringt „Ja“
+  const all = ch.length ? dayDiff(PLAN, cand) : [], to = diffTo(), items = all.filter(c => c.date <= to || SHOWD.includes(c.date));   // getauschte Tage immer zeigen   // verglichen mit dem Plan, den du gerade siehst – genau das bringt „Ja“
   if (cand && !all.length && !zones) { save(); return; }
   PEND = { snap };
   $('#dlgIn').innerHTML = `<span class="tag">Plan anpassen?</span>
@@ -3313,9 +3327,10 @@ function planRulesHtml() {
     <li><strong>Ruhetag:</strong> einer pro Woche (Einstellung), in Entlastungswochen einer mehr. Kein Rad; höchstens ein kurzer optionaler Lauf oder eine Krafteinheit. <span class="mut">${q(R.ruhe)}</span></li>
     <li><strong>Kraft:</strong> allein oder mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nie vor einem Test, nicht an zwei Tagen hintereinander; Vor- und Folgetag einer Schlüsseleinheit sind in Ordnung, Pendeltage nur als Notlösung. Grundlage und Aufbau zwei pro Woche, sonst eine (Rønnestad et al. 2010). <span class="mut">${q(R.kraft)}</span></li>
     <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
-    <li><strong>Laufen:</strong> ein langer Lauf pro Woche – Start bei deinem Wert, je Belastungswoche 10 min länger bis zu deinem Höchstwert, in Entlastungswochen kürzer, in Aufbau und spezifischer Phase vor einem Rad-Hauptziel höchstens 2:30 h. Immer allein am Tag – kein Rad und keine Kraft davor oder danach, nie am Tag einer Schlüsseleinheit oder der langen Fahrt und nie am Tag davor. Kurze lockere Läufe (30–45 min) nur, wo sie keinen Radumfang kosten, z. B. am Ruhetag (optional) oder vor einer lockeren Radeinheit. <span class="mut">${q(R.lauflang)}</span></li>
+    <li><strong>Laufen:</strong> ein langer Lauf pro Woche – Start bei deinem Wert, je Belastungswoche 10 min länger bis zu deinem Höchstwert, in Entlastungswochen kürzer, in Aufbau und spezifischer Phase vor einem Rad-Hauptziel höchstens 2:30 h. Immer allein am Tag – kein Rad und keine Kraft davor oder danach, nie am Tag einer Schlüsseleinheit oder der langen Fahrt und nie am Tag vor einer Schlüsseleinheit oder einem Test. Am Tag vor der langen Fahrt nur nachrangig – die Reihenfolge Rad vor Lauf bleibt die erste Wahl, die lockere lange Fahrt leidet unter dem Lauf am Vortag aber wenig. Kurze lockere Läufe (30–45 min) nur, wo sie keinen Radumfang kosten, z. B. am Ruhetag (optional) oder vor einer lockeren Radeinheit. <span class="mut">${q(R.lauflang)}</span></li>
     <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, locker weiterfahren direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Was am Stück gefahren wird, steht als ein Workout im Plan (z. B. „Sweet Spot 3×12 + 30 min locker“, „Heimweg + 30 min verlängert“) – so passt es zur Aufzeichnung deines Radcomputers. Fährst du einen Teil getrennt (z. B. Verlängerung auf der Rolle), wertet die App beide Aktivitäten zusammen aus. Ist ein Tag mit angehängtem lockeren Teil ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. <strong>In der laufenden Woche ändert die App nichts von selbst:</strong> Spricht etwas für eine Änderung (Check-in, Ermüdung, verpasste Schlüsseleinheit, deutlich härterer Tag als geplant), zeigt sie oben in der Woche Grund und Vorschlag, und du entscheidest. Ihre Regeln dafür: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
+    <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
@@ -4024,7 +4039,7 @@ function moreBox(m) {
     <p class="small mut">Nur Vorschläge: Ohne die Zeit plant die App mit dem, was da ist. Dauerhaft änderst du das unter <a href="#verfuegbarkeit">Verfügbarkeit</a> (z. B. „Heimweg höchstens“).</p></div>`;
 }
 /* ---------- Tag anpassen ---------- */
-const EXL = { rest: 'Ruhetag', noCommute: 'kein Pendeln', noQ: 'keine Schlüsseleinheit', qHeim: 'Schlüsseleinheit auf dem Heimweg' };
+const EXL = { rest: 'Ruhetag', noCommute: 'kein Pendeln', noQ: 'keine Schlüsseleinheit', qHeim: 'Schlüsseleinheit auf dem Heimweg', longHere: 'lange Ausfahrt an diesem Tag', lrHere: 'langer Lauf an diesem Tag' };
 function exText(ex) { if (!ex) return ''; if (ex.rest) return 'Ruhetag'; if (ex.max) return 'bis ' + (+ex.max) + ' min'; return Object.keys(EXL).filter(k => ex[k]).map(k => EXL[k]).concat(ex.heimMax ? ['Heimweg bis ' + (+ex.heimMax) + ' min'] : []).join(', '); }
 function openDayAdj(date) {
   const ex = (S.exceptions || {})[date] || {};
@@ -4041,6 +4056,7 @@ function openDayAdj(date) {
   <div class="row" style="margin-top:12px"><label class="inl">Nur so viel Zeit (min)<input id="exMax" type="number" inputmode="numeric" min="15" value="${+ex.max || 45}"></label>
     <label class="inl">Wo<select id="exWhere"><option value="rolle">Rolle</option><option value="draussen">draußen</option><option value="beides" selected>beides</option></select></label>
     <button class="btn" data-act="exmax" data-date="${date}">Übernehmen</button></div>
+  ${moveHtml(date)}
   ${exText(ex) ? `<p class="keybox">Aktuell: <strong>${esc(exText(ex))}</strong> <button class="btn sm" data-act="exclr" data-date="${date}">Zurücksetzen</button></p>` : ''}
   <h3 style="margin-top:18px">Eigenen Termin eintragen</h3>
   <p class="small mut">Social-Ride, Social-Run, Leistungstest oder anderes: Die App plant die Woche drumherum. Harte Termine zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker.</p>
@@ -4054,6 +4070,59 @@ function openDayAdj(date) {
   $('#dlg').classList.add('open');
 }
 const TK = { social: 'Social-Termin', test: 'Leistungstest', termin: 'Eigener Termin' };
+/* Lange Ausfahrt / langen Lauf festlegen oder mit dem Nachbartag tauschen (19.12.2026, Ollis Wunsch: Sa/So je nach Wetter oder Familie).
+   Gespeichert als Tagesausnahme (longHere / lrHere). Vorher prüft die App, ob die Festlegung greift, dann Rückfrage „bisher → neu“. */
+const PINT = { longHere: 'Lange Ausfahrt', lrHere: 'Langer Lauf' };
+function pinInfo(d) { const s = (d && d.sessions) || []; return { L: s.some(x => x.longRide && !x.b2b), R: s.some(x => x.sport === 'lauf' && (x.type === 'long' || x.lrun)) }; }
+const dayName = dt => E.DOWL[(E.pD(dt).getDay() + 6) % 7];
+function canMove(dt) { return dt >= today && !(dt === today && ACTS.some(a => a && a.date === today && !a.deleted)); }   // begonnener Tag bleibt
+function moveHtml(date) {
+  if (!canMove(date)) return '';
+  const fd = findDay(date); if (!fd || fd.event) return '';
+  const me = pinInfo(fd), ws = E.monday(date), bt = [];
+  if (!me.L) bt.push(`<button class="btn" data-act="pin" data-date="${date}" data-k="longHere">Lange Ausfahrt an diesem Tag</button>`);
+  if (!me.R) bt.push(`<button class="btn" data-act="pin" data-date="${date}" data-k="lrHere">Langer Lauf an diesem Tag</button>`);
+  [-1, 1].forEach(n => {
+    const d2 = E.addD(date, n); if (E.monday(d2) !== ws || !canMove(d2)) return;
+    const o = findDay(d2); if (!o || o.event) return; const ot = pinInfo(o);
+    if (!(me.L || me.R || ot.L || ot.R)) return;
+    bt.push(`<button class="btn" data-act="swapd" data-date="${date}" data-d2="${d2}">Mit ${dayName(d2)} tauschen</button>`);
+  });
+  if (!bt.length) return '';
+  return `<h3 style="margin-top:18px">Lange Ausfahrt oder langen Lauf verlegen</h3>
+  <p class="small mut">Zum Beispiel Samstag und Sonntag tauschen, wenn Wetter oder Familie es verlangen. Du siehst vorher, was sich ändert, und bestätigst.</p>
+  <div class="grid">${bt.join('')}</div>`;
+}
+/* pins: [[Datum, 'longHere' | 'lrHere']], clear: Tage, deren bisherige Festlegungen entfallen */
+function applyPins(pins, clear, reason) {
+  const snap = JSON.stringify(S); S.exceptions = S.exceptions || {};
+  const ws = E.monday(pins[0][0]), ks = new Set(pins.map(p => p[1])), cl = new Set(clear.concat(pins.map(p => p[0])));
+  Object.keys(S.exceptions).forEach(dt => {
+    if (E.monday(dt) !== ws) return; const ex = Object.assign({}, S.exceptions[dt]); let ch = false;
+    ['longHere', 'lrHere'].forEach(k => { if (ex[k] && (ks.has(k) || cl.has(dt))) { delete ex[k]; ch = true; } });   // pro Woche eine lange Fahrt und ein langer Lauf
+    if (ch) { if (Object.keys(ex).length) S.exceptions[dt] = ex; else delete S.exceptions[dt]; }
+  });
+  pins.forEach(([dt, k]) => { const ex = Object.assign({}, S.exceptions[dt] || {}); delete ex.rest; ex[k] = true; S.exceptions[dt] = ex; });
+  let cand = null; try { cand = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); } catch (e) { console.error(e); }
+  const at = dt => { let r = null; if (cand) cand.weeks.forEach(wp => wp.days.forEach(x => { if (x.date === dt) r = x; })); return r; };
+  const miss = pins.filter(([dt, k]) => { const p = pinInfo(at(dt)); return k === 'longHere' ? !p.L : !p.R; });
+  if (!cand || miss.length) {
+    S = JSON.parse(snap); closeDlg();
+    const [dt, k] = miss[0] || pins[0];
+    toast(`${PINT[k]} passt am ${dayName(dt)} nicht – ${k === 'longHere' ? 'es braucht ein Zeitfenster draußen von mindestens 2 h' : 'es braucht ein Zeitfenster mit Laufen in passender Länge, und am Folgetag darf kein Test liegen'}. Plan unverändert; erst die Verfügbarkeit für den Tag anpassen.`);
+    return;
+  }
+  closeDlg(); SHOWD = [0, 1, 2, 3, 4, 5, 6].map(i => E.addD(ws, i)); settingChanged(reason, snap, true); SHOWD = [];
+  if (!PEND) { route(true); toast('Übernommen – am Plan ändert sich dadurch nichts'); }
+}
+function swapDays(a, b) {
+  const A = pinInfo(findDay(a)), B = pinInfo(findDay(b)), pins = [];
+  if (A.L) pins.push([b, 'longHere']); if (A.R) pins.push([b, 'lrHere']);
+  if (B.L) pins.push([a, 'longHere']); if (B.R) pins.push([a, 'lrHere']);
+  if (!pins.length) { toast('An beiden Tagen ist weder lange Ausfahrt noch langer Lauf geplant.'); return; }
+  const [x, y] = a < b ? [a, b] : [b, a];
+  applyPins(pins, [a, b], `${dayName(x)} und ${dayName(y)} getauscht: ` + pins.map(([dt, k]) => `${PINT[k]} am ${dayName(dt)}`).join(', '));
+}
 function hints() {
   const out = []; if (!PLAN || !S.setupDone) return out;
   const all = PLAN.weeks.flatMap(wp => wp.days);
@@ -4363,7 +4432,7 @@ Grundsätze:
 - Der Check-in hat Vorrang vor der Form (Saw et al. 2016): Bei gutem Check-in ist eine Form unter −30 nur ein Hinweis; −30 ist eine Faustregel. Verpasste Schlüsseleinheiten nicht um jeden Preis nachholen – Trainingsschulden gibt es nicht. Höchstens zwei harte Reize pro Woche; eine lange Fahrt mit späten Intervallen oder Renntempo zählt als harter Reiz.
 - Weise von dir aus auf Risiken hin: Übertraining (Form/TSB lange unter −30, schlechte Check-ins mehrere Tage), Schlafmangel, zu wenig Energie und Kohlenhydrate bei langen Fahrten, Schmerzen.
 - Keine Diagnosen. Bei Schmerzen, Fieber, Brustschmerz, Schwindel oder anhaltenden Beschwerden: Training pausieren und ärztlich abklären lassen.
-- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
+- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, langer Lauf allein am Tag und nie am Tag vor Schlüsseleinheit oder Test (am Tag vor der langen Fahrt nur nachrangig), lange Ausfahrt und langer Lauf lassen sich unter „Tag anpassen“ auf einen Tag festlegen oder mit dem Nachbartag tauschen (z. B. Sa/So wegen Wetter), Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
 - Ändern kannst du nichts direkt. Für Änderungen rufe das Werkzeug aenderung_vorschlagen auf; der Athlet bestätigt per Knopf. Behaupte nie, etwas sei schon geändert. Schlage nur vor, was wirklich hilft – lieber eine gezielte Änderung als viele.
 - Hol dir Daten mit den Werkzeugen, bevor du über Aktivitäten, Fitness oder Wochen urteilst, und sag nur „ich habe abgefragt“, wenn du das Werkzeug in dieser Antwort wirklich aufgerufen hast. Hochgeladene Dateien aus früheren Saisons findest du mit aktivitaeten und tage = 1000; Tests erkennst du an Dateinamen wie „FTP“ oder „Test“ und an den Bestleistungen (FTP ≈ 95 % der besten 20 min).
 - FTP: Maßgeblich ist ftpReferenz (letzter Test). Bestleistungen aus dem Training zählen nur als bestätigter Maximalversuch (ftpAusTrainingBestaetigt: Test, Markierung durch den Athleten oder durchgehend hart gefahren mit Puls ≥ 94 % des Schwellenpulses). Harte Abschnitte jeder Fahrt (Dauer, Watt, Puls) liefert aktivitaeten unter hardeAbschnitte. Nenne nie eine FTP-Schätzung aus Grundlagenfahrten; die liegt zwangsläufig zu niedrig. Eine niedrigere FTP nur nach einem neuen Test.
@@ -4647,6 +4716,8 @@ document.addEventListener('click', e => {
   else if (a === 'askhints') { const txt = hints().map(x => '- ' + x.t).join('\n'); location.hash = 'coach'; setTimeout(() => askCoach('Die App zeigt mir diese Hinweise:\n' + txt + '\nWas soll ich konkret tun?'), 50); }
   else if (a === 'exset') { const k = b.dataset.k, d = b.dataset.date; const cur = Object.assign({}, (S.exceptions || {})[d] || {}); delete cur.rest; delete cur.max; setEx(d, k === 'rest' ? { rest: true } : Object.assign(cur, { [k]: true })); closeDlg(); route(true); toast('Tag angepasst, Woche neu geplant'); }
   else if (a === 'exmax') { const m = Math.round(+$('#exMax').value); if (!(m >= 15)) { toast('Bitte mindestens 15 min angeben.'); return; } setEx(b.dataset.date, { max: m, where: $('#exWhere').value }); closeDlg(); route(true); toast('Tag angepasst, Woche neu geplant'); }
+  else if (a === 'pin') applyPins([[b.dataset.date, b.dataset.k]], [], `${PINT[b.dataset.k]} am ${dayName(b.dataset.date)} ${dfmt(b.dataset.date)} festgelegt`);
+  else if (a === 'swapd') swapDays(b.dataset.date, b.dataset.d2);
   else if (a === 'exclr') { setEx(b.dataset.date, null); closeDlg(); route(true); toast('Tag zurückgesetzt'); }
   else if (a === 'libopen') libDialog(b.dataset.id);
   else if (a === 'libplan') { if (E.RUNTEST[b.dataset.id]) libTerminDialog(b.dataset.id); else if (E.RUN[b.dataset.id]) runPlanDialog(b.dataset.id); else libPlanDialog(b.dataset.id); }
