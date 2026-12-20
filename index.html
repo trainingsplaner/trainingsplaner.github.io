@@ -382,7 +382,8 @@ const REF = {
   praxis: 'Trainerpraxis, keine harte Studienlage.',
   lrvor: 'Laufen belastet die Muskulatur durch die bremsende (exzentrische) Arbeit stärker als Radfahren (u. a. Burt 2013, Univ. Chester; Eur J Appl Physiol 2025). Nach solchen Muskelschäden blieb der Sauerstoffbedarf beim Radfahren unter maximaler Belastung unverändert, beim Laufen nicht – eine lockere lange Fahrt am Tag nach dem langen Lauf ist daher vertretbar; die Reihenfolge Rad vor Lauf bleibt die erste Wahl. Für Ultra-Rennen ist Fahren mit vorermüdeten Beinen zudem spezifisch (Trainerpraxis).',
   lauflang: 'Trainerpraxis: langer Lauf schrittweise auf 2–3 h (u. a. Vigil, Daniels); darüber wenig Zusatznutzen bei mehr Erholungsbedarf. Als Nebenziel zum Rad wird er in Aufbau und spezifischer Phase vor einem Rad-Hauptziel bei höchstens 2:30 h gehalten. Sprünge von mehr als 30 % im Laufumfang innerhalb von zwei Wochen gingen bei Laufeinsteigern mit mehr Verletzungen einher (Nielsen et al. 2014, JOSPT).',
-  ruhe: 'Trainerpraxis (u. a. Friel, Carmichael): mindestens ein ganzer Ruhetag pro Woche, in Entlastungswochen zwei; harte Tage hart, lockere Tage locker. Erholung ist Voraussetzung für Anpassung (Kellmann et al. 2018, Konsensus IJSPP) – eine Studie zur optimalen Zahl der Ruhetage gibt es nicht.',
+  entl: 'Entlastungswoche – Trainerpraxis, eine eigene Studienlage gibt es nicht: Friel 2012 („Recovery Week Design“): kurze, lockere Einheiten, ein Tag ganz frei, gegen Ende kurz intensiv oder ein Test. TrainerRoad („The Complete Recovery Week Guide“): nur lockere Fahrten, Beispielwoche mit vier Ruhetagen und drei lockeren Fahrten. Roadman Cycling (Walsh, „How to structure a cycling rest week“): 40–60 % weniger Fahrzeit, ein bis drei ganz freie Tage, Wochenendfahrt kürzer und keine Pflicht. CTS/Carmichael („Do you really need a recovery week?“): gewohntes Wochenmuster behalten, Einheiten kürzer und leichter. USA Triathlon (Burgess): rund 30 % weniger und ein Ruhetag mehr. Die 40–60 % stammen aus der Taper-Forschung (Bosquet et al. 2007, Med Sci Sports Exerc; Wang et al. 2023, PLoS One) – dort bleiben Intensität und Häufigkeit, in der Entlastungswoche fällt die Intensität weg.',
+  ruhe: 'Trainerpraxis (u. a. Friel, Carmichael; für Entlastungswochen auch TrainerRoad und Roadman Cycling: ein bis vier ganz freie Tage): mindestens ein ganzer Ruhetag pro Woche, in Entlastungswochen zwei; harte Tage hart, lockere Tage locker. Erholung ist Voraussetzung für Anpassung (Kellmann et al. 2018, Konsensus IJSPP) – eine Studie zur optimalen Zahl der Ruhetage gibt es nicht.',
   micro: 'Stanley et al. 2013, Sports Med: Erholung des Herz-Kreislauf-Systems nach Belastung dauert bis zu 48 h und ist sehr individuell; Trainer sollen Mikrozyklen danach strukturieren. Hart/locker im Wechsel ist bewährte Trainerpraxis.',
   ernaehr: 'Deine Erfahrungswerte: 60–90 g KH/h bei Ultra-Tempo, 2:1 Maltodextrin/Fruktose.',
   dura2: 'Gallo (Dissertation, Univ. Genua): Intervalle am Ende langer lockerer Fahrten förderten eher die Leistung nach 2,5 h Vorbelastung, Intervalle in kurzen Einzeleinheiten eher die Leistung im ausgeruhten Zustand. Frontiers in Physiology 2023: lockeres und intensives Training verbesserten die Ermüdungsresistenz ähnlich.',
@@ -957,7 +958,9 @@ function planWeek0(st, w, today, ctx) {
        „Lange Ausfahrt an diesem Tag“ (ex.longHere) bzw. „Langer Lauf an diesem Tag“ (ex.lrHere). Die App legt die Einheit dorthin,
        wenn das Zeitfenster passt; sonst plant sie wie bisher und sagt es. Am Tag nach dem festgelegten langen Lauf keine Schlüsseleinheit. */
     const pinAt = k => days.findIndex(x => open(x) && x.ex && x.ex[k]);
-    const longPinD = pinAt('longHere'), lrPinD = pinAt('lrHere');
+    const longPinD = pinAt('longHere'), lrPin0 = pinAt('lrHere');
+    // passt der lange Lauf am festgelegten Tag gar nicht hinein, blockiert die Festlegung den Tag nicht (sonst fielen Schlüsseleinheit oder lange Fahrt umsonst weg)
+    const lrPinD = lrPin0 >= 0 && D(lrPin0).slots.some(s => s.run && Math.floor(s.max / 5) * 5 >= Math.max(45, (+w.longRun || 0) * .8)) ? lrPin0 : -1;
     const longSlot = (d, minL) => { const x = D(d); return x && open(x) && !x.fixedDay && !x.noQ && d !== lrPinD && !(ctx.noQToday && x.date === today) && !(ctx.lightUntil && x.date <= ctx.lightUntil) ? x.slots.filter(s => s.bike && outdoorOk(s) && s.max >= (minL || 120)).sort((a, b) => b.max - a.max)[0] : null; };
     const keySlot = (d, kt) => {
       const x = D(d); if (!x || !open(x) || x.fixedDay || d === lrPinD) return null;
@@ -983,7 +986,7 @@ function planWeek0(st, w, today, ctx) {
     const b2bWanted = w.phase === 'peak' && w.kind === 'load' && P.backToBack;
     let Lc = wantLong ? [0, 1, 2, 3, 4, 5, 6].filter(d => longSlot(d)) : [null];
     if (wantLong && longPinD >= 0) { if (longSlot(longPinD)) Lc = [longPinD]; else notes.push(`Lange Ausfahrt am ${DOWL[longPinD]}: Dort gibt es kein Zeitfenster draußen von mindestens 2 h – die App legt sie auf den bestmöglichen anderen Tag.`); }
-    if (wantLong && !Lc.length) { Lc.push(null); const lrBig = lrPinD >= 0 && D(lrPinD).slots.some(s => s.bike && outdoorOk(s) && s.max >= 120); notes.push((lrBig ? `Das einzige Zeitfenster draußen ≥ 2 h (${DOWL[lrPinD]}) ist für den langen Lauf festgelegt – diese Woche ohne lange Ausfahrt.` : 'Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.') + (w.kind === 'recovery' ? ' In einer Entlastungswoche ist das kein Problem.' : '')); }
+    if (wantLong && !Lc.length) { Lc.push(null); const lrBig = lrPinD >= 0 && D(lrPinD).slots.some(s => s.bike && outdoorOk(s) && s.max >= 120); notes.push((lrBig ? `Das einzige Zeitfenster draußen ≥ 2 h (${DOWL[lrPinD]}) ist für den langen Lauf festgelegt – diese Woche ohne lange Ausfahrt.` : 'Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.') + (w.kind === 'recovery' ? ' In einer Entlastungswoche ist das kein Problem: Friel und TrainerRoad sehen dort keine lange Fahrt vor, Roadman Cycling nur eine kürzere und keine Pflicht.' : '')); }
     const kDays = keys.map(kt => [0, 1, 2, 3, 4, 5, 6].filter(d => keySlot(d, kt)));
     /* Tag der langen Fahrt aus der Verfügbarkeit: je mehr Zeit draußen (bis zur gewünschten Länge), desto besser; der Tag mit dem
        längsten Fenster bekommt einen kleinen Vorzug. Wochentag oder Wochenende spielt keine Rolle (Trainerpraxis). */
@@ -1187,7 +1190,7 @@ function planWeek0(st, w, today, ctx) {
           o.push({ k: 'kraft', ks: sl.id, kr: 1, sc: -krPen, restish: true });
           if (keep) return;
           slots.forEach(s2 => { const room = s2.id === sl.id ? s2.max - sDur : s2.max; for (const m of durs(45, Math.min(slotBike(s2), room, KR_RIDE, cap))) o.push({ k: 'kraft+ride', ks: sl.id, sl: s2.id, bike: m, kr: 1, type: rideType, sc: -krPen }); });
-          if (runOk && wantSR) slots.filter(s2 => s2.run).forEach(s2 => { const m = Math.min(srMin, KR_RUN_REST, s2.id === sl.id ? s2.max - sDur : s2.max, cap); if (m >= 25) o.push({ k: 'kraft+run', ks: sl.id, rs: s2.id, run: m, kr: 1, sr: 1, sc: -krPen, restish: true }); });   // Kraft + kurzer Lauf (≈ 30 min) an einem Tag – zählt wie „nur Kraft“ oder „nur kurzer Lauf“ als Ruhetag (Ollis Festlegung 20.12.2026)
+          if (runOk && wantSR) slots.filter(s2 => s2.run).forEach(s2 => { const m = Math.min(srMin, KR_RUN_REST, s2.id === sl.id ? s2.max - sDur : s2.max, cap); if (m >= 25) o.push({ k: 'kraft+run', ks: sl.id, rs: s2.id, run: m, kr: 1, sr: 1, sc: -krPen }); });   // Kraft + kurzer Lauf (≈ 30 min) an einem Tag erlaubt – das ist aber KEIN Ruhetag (Ollis Festlegung 20.12.2026)
         });
         if (runOk && wantSR) slots.filter(sl => sl.run).forEach(sl => {
           const m = Math.min(srMin, sl.max, cap); if (m < 25) return;
@@ -1305,11 +1308,11 @@ function planWeek0(st, w, today, ctx) {
       });
       // Hinweise: was fehlt und warum
       const placedLR = days.some(x => x.sessions.some(q => q.sport === 'lauf' && (q.type === 'long' || q.lrun)));
-      if (wantLR && lrPinD >= 0 && !D(lrPinD).sessions.some(q => q.lrun)) notes.push(`Langer Lauf am ${DOWL[lrPinD]}: passt dort nicht – er braucht ein Zeitfenster mit Laufen von mindestens ${fmtH(Math.max(45, Math.ceil(lrMin * .8)))} h und keinen Test am Folgetag. Die App plant ihn wie sonst.`);
+      if (wantLR && lrPin0 >= 0 && !D(lrPin0).sessions.some(q => q.lrun)) notes.push(`Langer Lauf am ${DOWL[lrPin0]}: passt dort nicht – er braucht ein Zeitfenster mit Laufen von mindestens ${fmtH(Math.max(45, Math.ceil(lrMin * .8)))} h und keinen Test am Folgetag. Die App plant ihn wie sonst.`);
       if (wantLR && !placedLR && lrPinD < 0) notes.push(`Langer Lauf (${fmtH(lrMin)} h): diese Woche kein passender Tag – er braucht ein Zeitfenster dieser Länge und liegt nie am Tag vor einer Schlüsseleinheit oder einem Test. Er weicht nur, wenn er mehr als 2 h Radumfang gekostet hätte.`);
       if (KRS && krN < KRS) notes.push(krN ? 'Diese Woche eine statt zwei Krafteinheiten: Für die zweite gibt es keinen Tag, der nicht Radumfang, den langen Lauf oder den Ruhetag kostet. In Studien wurde Kraft mit zwei Einheiten pro Woche aufgebaut und mit einer gehalten (Rønnestad et al. 2010) – mit einer pro Woche baut sie langsamer auf.'
         : 'Krafttraining: diese Woche kein passender Tag (nicht am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nicht vor einem Test) – oder jeder mögliche Tag hätte Radumfang gekostet.');
-      if (needFree && !days.some(x => restDayOk(x) && !x.sessions.some(q => q.sport !== 'event'))) notes.push('Entlastungswoche ohne ganz freien Tag: Deine Zeitfenster lassen keinen Tag ohne Training zu. Halte die Einheiten dafür kurz und ganz locker.');
+      if (needFree && !days.some(x => restDayOk(x) && !x.sessions.some(q => q.sport !== 'event'))) notes.push('Entlastungswoche ohne ganz freien Tag: Deine Zeitfenster lassen keinen Tag ohne Training zu. Halte die Einheiten dafür kurz und ganz locker. ' + REF.entl);
       if (restNeed && !days.some(x => x.restDay)) notes.push('Diese Woche ohne Ruhetag: Mit einem freien Tag wäre das Wochenziel in deinen Zeitfenstern nicht erreichbar. Halte dafür die lockeren Tage wirklich locker. ' + REF.ruhe);
       return top.v;
     }
@@ -1325,8 +1328,7 @@ function planWeek0(st, w, today, ctx) {
     days.forEach(x => x.sessions.filter(q => q.fixedT && q.int !== 'locker' && q.kind !== 'test').forEach(q => { if (['preQ', 'preT'].includes(x.role)) notes.push(`Dein Termin „${q.title}“ am ${DOWL[x.d]} liegt vor einem Schlüsseltag: dort wirklich locker bleiben – oder den Schlüsseltag mit „Tag anpassen“ verschieben.`); }));
     days.filter(x => x.restDay).forEach(x => {
       const ss = x.sessions.filter(q => q.sport !== 'event');
-      const hk = ss.some(q => q.sport === 'kraft'), hl = ss.some(q => q.sport === 'lauf');
-      notes.push(`Ruhetag ${DOWL[x.d]}: ${ss.length ? (hk && hl ? 'kein Rad, nur Kraft und ein kurzer lockerer Lauf (optional)' : hk ? 'kein Rad, nur die Krafteinheit' : 'kein Rad, nur ein kurzer lockerer Lauf – optional') : 'ganz ohne Training'}. ${REF.ruhe}`);
+      notes.push(`Ruhetag ${DOWL[x.d]}: ${ss.length ? (ss[0].sport === 'kraft' ? 'kein Rad, nur die Krafteinheit' : 'kein Rad, nur ein kurzer lockerer Lauf – optional') : 'ganz ohne Training'}. ${REF.ruhe}`);
     });
     const rl = { Q: 'Schlüsseleinheit', T: 'Test', L: 'lang', B2B: 'lang 2', rest: 'Ruhetag' };
     const struct = days.filter(x => rl[x.role]).map(x => DOW[x.d] + ' ' + rl[x.role]).join(' · ');
@@ -1701,6 +1703,30 @@ function runPlan(st, today, actsAll, hist, tf) {
   if (ctx.noQToday && weeks[0].ciUsed !== false) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
     : 'Check-in schlecht – heute keine Schlüsseleinheit, die Woche ist darauf abgestimmt. ' + REF.check);
+  /* Festgelegter langer Lauf (20.12.2026, Ollis Wunsch): Kostet die Festlegung eine Schlüsseleinheit oder die lange Ausfahrt, sagt die App das
+     und empfiehlt einen Tag – geändert wird nichts, die Entscheidung bleibt bei dir. Vergleich: dieselbe Woche ohne die Festlegung. */
+  weeks.slice(0, 3).forEach((wp, i) => {
+    const pin = wp.days.find(d => !d.past && !d.event && d.ex && d.ex.lrHere); if (!pin || !pin.sessions.some(q => q.sport === 'lauf' && (q.type === 'long' || q.lrun))) return;   // passt er dort gar nicht, sagt das schon ein eigener Hinweis
+    let alt = null;
+    try {
+      const st3 = JSON.parse(JSON.stringify(st2)), ex = st3.exceptions[pin.date]; delete ex.lrHere; if (!Object.keys(ex).length) delete st3.exceptions[pin.date];
+      alt = i === 0 && wp.week.start <= today ? planCurrentWeek(st3, wp.week, today, ctx, acts, todayDone) : planWeek(st3, wp.week, today, i === 0 ? ctx : {});
+    } catch (e) { return; }
+    const fut = P => P.days.filter(d => d.date >= today).flatMap(d => d.sessions);
+    const keysOf = P => fut(P).filter(q => q.sport === 'rad' && q.key && !q.longRide && !q.fixedT);
+    const longOf = P => Math.max(0, ...fut(P).filter(q => q.longRide && !q.b2b).map(q => q.min));
+    const kA = keysOf(alt), kP = keysOf(wp), lA = longOf(alt), lP = longOf(wp);
+    const lostK = kA.filter(a => !kP.some(b => b.title === a.title)).map(a => a.title).slice(0, kA.length - kP.length);
+    const longCounts = !['recovery', 'taper', 'race'].includes(wp.week.kind);
+    const lostL = longCounts && lA > 0 && lA - lP >= 30;
+    if (!lostK.length && !lostL) return;
+    const altD = alt.days.find(d => d.sessions.some(q => q.sport === 'lauf' && (q.type === 'long' || q.lrun)));
+    const parts = [];
+    if (lostK.length) parts.push((lostK.length > 1 ? 'die Schlüsseleinheiten ' : 'die Schlüsseleinheit ') + lostK.join(' und '));
+    if (lostL) parts.push(lP ? `${fmtH(lA - lP)} h der langen Ausfahrt (${fmtH(lP)} statt ${fmtH(lA)} h)` : `die lange Ausfahrt (${fmtH(lA)} h)`);
+    const t = `Dein festgelegter langer Lauf am ${DOWL[pin.d]} kostet diese Woche ${parts.join(' und ')}. Empfehlung: ${altD && altD.date !== pin.date ? `langer Lauf am ${DOWL[altD.d]} – dann passt beides` : 'Festlegung zurücknehmen'}. Umstellen kannst du das über „Tag anpassen“. Für dein Rad-Ziel sind Schlüsseleinheit und lange Ausfahrt die wichtigeren Reize; der lange Lauf ist dein Nebenziel. Geändert wird nichts, du entscheidest. ${REF.praxis}`;
+    wp.pinWarn = t; wp.notes.unshift(t);
+  });
   weeks.forEach(wp => { wp.notes = [...new Set(wp.notes || [])]; });
   // Muss oder Empfehlung? Fehlt die lange Fahrt (oder ist sie deutlich zu kurz) schon die zweite Woche in Folge, ist sie ein Muss.
   // Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über Wochen (Trainerpraxis).
@@ -2498,7 +2524,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '20.12.2026 b';
+const APP_VERSION = '20.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2958,6 +2984,7 @@ function previewHints(wp) {
   if (rest.length) out.push({ t: `Ruhetag: ${rest.join(', ')}.` });
   if (wp.week.kind === 'recovery') out.push({ t: 'Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle.' });
   wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
+  if (wp.pinWarn) out.push({ hi: true, t: wp.pinWarn });
   if (wp.more && wp.more.items.some(it => it.kind !== 'info')) out.push(wp.more.items.some(it => it.must) ? { hi: true, t: 'Hier MUSS mehr Zeit her – die Vorschläge stehen im Kasten weiter unten.' } : { t: 'Mehr Zeit wäre sinnvoll – die Vorschläge stehen im Kasten weiter unten.' });
   if (!out.length) return '';
   return `<section class="hints${out.some(x => x.hi) ? ' hi' : ''}"><strong>Hinweise für die kommende Woche</strong><ul>${out.map(x => `<li class="${x.hi ? 'hi' : ''}">${esc(x.t)}</li>`).join('')}</ul></section>`;
@@ -3004,7 +3031,7 @@ function weekBlock(i, o) {
   ${wp.more && E.addD(w.start, 6) >= today ? moreBox(wp.more) : ''}
   <div class="row" style="margin:0 0 14px"><button class="btn sm" data-act="ics" data-wi="${i}">Woche als Kalender (.ics)</button><button class="btn sm" data-act="zipweek" data-wi="${i}">Rad-Workouts der Woche (.zip)</button></div>
   <div class="days">${days}</div>
-  <details class="card planrules" style="margin-top:22px"><summary><strong>Warum diese Woche so aussieht</strong> – Phase, Wochentyp und Besonderheiten</summary><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
+  <details class="card planrules" style="margin-top:22px"><summary><strong>Warum diese Woche so aussieht</strong> – Phase, Wochentyp und Besonderheiten</summary><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle, mindestens ein Tag ganz frei, keine Pflicht zur langen Ausfahrt.' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>${w.kind === 'recovery' ? `<p class="small mut"><strong>Quellen:</strong> ${esc(E.REF.entl)}</p>` : ''}
     ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</details>`;
 }
 /* Übungsbilder: einfache Strichfiguren (eigene Zeichnungen), je Übung 1–3 Positionen nebeneinander */
@@ -3381,13 +3408,14 @@ function planRulesHtml() {
     <li><strong>Schritt 3 – der Rest der Woche als Ganzes:</strong> Für die besten Platzierungen von Schlüsseleinheiten und langer Fahrt rechnet die App jeweils die ganze Woche durch – jeder Tag mit seinen Möglichkeiten (frei, mit dem Rad pendeln, Ausfahrt oder Rolle, Kraft, Lauf, Koppel, am Autotag morgens und abends je eine Einheit) – und nimmt die Woche, die die Ziele in dieser Rangfolge am besten erfüllt: <strong>Radumfang bis zum Wochenziel</strong> → <strong>langer Lauf</strong> (er hat Vorrang vor bis zu 2 h Rad) → <strong>Ruhetag</strong> → <strong>Kraft</strong> → <strong>kurzer Lauf</strong>. Über dem Wochenziel füllt sie nicht auf. Was fehlt, steht mit Grund in den Hinweisen. <span class="mut">${q(R.praxis)}</span></li>
     <li><strong>Was vorbei ist, bleibt:</strong> Vergangene Tage ändern sich nie. Hast du heute schon trainiert, bleibt auch heute, wie es geplant war – eine Änderung (z. B. der Verfügbarkeit) plant erst ab morgen neu und rechnet das heute Gefahrene mit.</li>
     <li><strong>Feste Regeln dabei:</strong> Pendeltag = Rad hin und zurück (Heimweg auf Wunsch verlängert) oder Auto – dann gelten die eingetragenen Zeitfenster, morgens und abends je eine Einheit. Nie Pendeln plus Lauf. Der Tag vor einer Schlüsseleinheit ist locker (Grundlage, unteres Ende) bis 2 h, vor einem Test höchstens 45 min, vor der langen Fahrt höchstens 1:30 h, danach höchstens 2 h. Beim Pendeln gelten diese Grenzen (außer vor einem Test) je Strecke: Hin- und Heimweg liegen Stunden auseinander, und bis 2 h ganz locker kosten kaum Erholung (Seiler et al. 2007).</li>
-    <li><strong>Ruhetag:</strong> einer pro Woche (Einstellung), in Entlastungswochen einer mehr. Kein Rad; höchstens ein kurzer optionaler Lauf oder eine Krafteinheit. <span class="mut">${q(R.ruhe)}</span></li>
+    <li><strong>Ruhetag:</strong> einer pro Woche (Einstellung), in Entlastungswochen einer mehr. Kein Rad; höchstens ein kurzer optionaler Lauf <em>oder</em> eine Krafteinheit. Kraft und ein kurzer Lauf (rund 30 min) am selben Tag sind erlaubt – das ist dann aber kein Ruhetag. <span class="mut">${q(R.ruhe)}</span></li>
+    <li><strong>Entlastungswoche:</strong> rund 40 % weniger Umfang, keine harten Intervalle, mindestens ein Tag ganz ohne Training (auch ohne Kraft und Lauf). Keine Pflicht zur langen Ausfahrt und keine Vorschläge für mehr Zeit; sie zählt auch nicht als „Woche ohne lange Ausfahrt“. <span class="mut">${q(R.entl)}</span></li>
     <li><strong>Kraft:</strong> allein oder mit genau einer kurzen lockeren Einheit (Rad ≤ 60 min, Lauf ≤ 45 min), Kraft zuerst. Nie am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nie vor einem Test, nicht an zwei Tagen hintereinander; Vor- und Folgetag einer Schlüsseleinheit sind in Ordnung, Pendeltage nur als Notlösung. Grundlage und Aufbau zwei pro Woche, sonst eine (Rønnestad et al. 2010). <span class="mut">${q(R.kraft)}</span></li>
     <li><strong>So sehen die Krafteinheiten aus:</strong> kurz und schwer statt vieler Wiederholungen – einbeinige Übungen mit Kurzhanteln, 2 Sätze, so schwer, dass nur noch 1–2 Wiederholungen gingen. Grundlage: 8–10 Wdh. (Technik und Aufbau), Aufbau: 5–8 Wdh. plus Sprünge, Spezifisch und danach: Erhalt mit 4–6 Wdh. einmal pro Woche. Dazu je 1–2 Übungen für Rumpf, Knie oder Schultern (wählbar unter Einstellungen) und kurze Mobilisation. <span class="mut">${q(R.kraftDos)} ${q(R.spring)} ${q(R.mobil)}</span></li>
     <li><strong>Laufen:</strong> ein langer Lauf pro Woche – Start bei deinem Wert, je Belastungswoche 10 min länger bis zu deinem Höchstwert, in Entlastungswochen kürzer, in Aufbau und spezifischer Phase vor einem Rad-Hauptziel höchstens 2:30 h. Immer allein am Tag – kein Rad und keine Kraft davor oder danach, nie am Tag einer Schlüsseleinheit oder der langen Fahrt und nie am Tag vor einer Schlüsseleinheit oder einem Test. Am Tag vor der langen Fahrt nur nachrangig – die Reihenfolge Rad vor Lauf bleibt die erste Wahl, die lockere lange Fahrt leidet unter dem Lauf am Vortag aber wenig. Kurze lockere Läufe (30–45 min) nur, wo sie keinen Radumfang kosten, z. B. am Ruhetag (optional) oder vor einer lockeren Radeinheit. <span class="mut">${q(R.lauflang)}</span></li>
     <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, locker weiterfahren direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Was am Stück gefahren wird, steht als ein Workout im Plan (z. B. „Sweet Spot 3×12 + 30 min locker“, „Heimweg + 30 min verlängert“) – so passt es zur Aufzeichnung deines Radcomputers. Fährst du einen Teil getrennt (z. B. Verlängerung auf der Rolle), wertet die App beide Aktivitäten zusammen aus. Ist ein Tag mit angehängtem lockeren Teil ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. <strong>In der laufenden Woche ändert die App nichts von selbst:</strong> Spricht etwas für eine Änderung (Check-in, Ermüdung, verpasste Schlüsseleinheit, deutlich härterer Tag als geplant), zeigt sie oben in der Woche Grund und Vorschlag, und du entscheidest. Ihre Regeln dafür: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
-    <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
+    <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Kostet ein festgelegter langer Lauf eine Schlüsseleinheit oder die lange Ausfahrt, steht das in den Hinweisen – mit einem empfohlenen Tag; geändert wird nichts ohne dich. Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
@@ -3549,7 +3577,7 @@ function fBikePrefs() {
     <label class="f">Rhythmus${sel('prefs.loadPattern', P.loadPattern, [[2, '2 Wochen Belastung : 1 Entlastung'], [3, '3 : 1']])}</label></div>
   <label class="chk"><input type="checkbox" data-k="prefs.backToBack" ${P.backToBack ? 'checked' : ''}>Back-to-Back-Wochenenden in der spezifischen Phase</label>
   <label class="chk"><input type="checkbox" data-k="prefs.winterVO2" ${P.winterVO2 ? 'checked' : ''}>Winter-Schwerpunkt VO2max (Dez.–Feb.: zwei Intervalleinheiten pro Woche)</label>
-  <p class="note">Ruhetag: kein Rad; höchstens Kraft und/oder ein kurzer lockerer Lauf (rund 30 min). Die App setzt ihn nur, wenn das Wochenziel in deinen Zeitfenstern trotzdem erreichbar bleibt; in Entlastungswochen kommt einer dazu, und mindestens ein Tag bleibt ganz ohne Training. Die lange Ausfahrt legt die App auf den Tag mit dem längsten Zeitfenster draußen – trag sie also einfach über deine Zeiten in der <a href="#verfuegbarkeit">Verfügbarkeit</a> ein. Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
+  <p class="note">Ruhetag: kein Rad; höchstens ein kurzer lockerer Lauf oder eine Krafteinheit. Kraft und ein kurzer Lauf (rund 30 min) am selben Tag sind erlaubt, zählen dann aber nicht als Ruhetag. Die App setzt ihn nur, wenn das Wochenziel in deinen Zeitfenstern trotzdem erreichbar bleibt; in Entlastungswochen kommt einer dazu, und mindestens ein Tag bleibt ganz ohne Training. Die lange Ausfahrt legt die App auf den Tag mit dem längsten Zeitfenster draußen – trag sie also einfach über deine Zeiten in der <a href="#verfuegbarkeit">Verfügbarkeit</a> ein. Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
 }
 function fRunStrength() {
   const P = S.prefs, F = P.focus;
@@ -4197,6 +4225,7 @@ function hints() {
   else if (h.fromActs && tsb < -30) out.push({ hi: true, t: ciGood ? `Deine Form liegt bei ${tsb}, dein Check-in ist aber unauffällig – der Plan bleibt. Schlaf und Kohlenhydrate trotzdem im Blick behalten.` : `Deine Form liegt bei ${tsb}: hohe Ermüdung. Ohne unauffälligen Check-in (kein Wert unter 3) empfiehlt die App, Schlüsseleinheiten zu verschieben – du entscheidest.` });
   const wp = PLAN.weeks[curWeekIndex()];
   if (wp) wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
+  [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.pinWarn) out.push({ hi: true, t: (i ? 'Nächste Woche: ' : '') + x.pinWarn }); });
   [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push(x.more.items.some(it => it.must) ? { hi: true, t: `${i ? 'Nächste' : 'Diese'} Woche MUSS mehr Zeit her: die lange Ausfahrt fehlt die zweite Woche in Folge – Details im Kasten unter der Wochenbegründung.` } : { hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
   if (PLAN.eftp && PLAN.eftp.conf && PLAN.eftp.conf.v > +S.profile.ftp * 1.03) out.push({ hi: false, t: `Eine bestätigte Maximalleistung deutet auf eine FTP von ${PLAN.eftp.conf.v} W hin (eingestellt: ${S.profile.ftp} W). Prüfen unter Coach & Analyse.` });
   const last = ACTS.map(a => a.date).sort().pop();
