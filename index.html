@@ -252,6 +252,8 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .hints{border:1px solid var(--line);border-left:4px solid var(--base);background:var(--card);border-radius:12px;padding:12px 14px;margin:0 0 14px}
 .hints.hi{border-left-color:var(--acc)}
 .hints ul{margin:8px 0 0;padding-left:18px}.hints li{margin:4px 0}.hints li.hi{font-weight:600}
+.nextwk{margin-top:34px;padding-top:22px;border-top:3px solid var(--line);scroll-margin-top:110px}
+.nextwk .wkhead h1{font-size:clamp(24px,4vw,34px)}
 .nb{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:99px;background:var(--acc);color:#fff;font-size:11px;font-weight:700}
 .cd{display:flex;justify-content:space-between;align-items:center}
 .cplus{min-width:28px;min-height:28px;border-radius:8px;border:1px dashed var(--line);background:transparent;color:var(--mut);cursor:pointer;font-weight:700;line-height:1}
@@ -2479,7 +2481,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '16.12.2026 e';
+const APP_VERSION = '20.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2912,10 +2914,48 @@ function availChips(day) {
   cfg.slots.forEach(s => c.push(`<span class="av">${TZ[s.tz] || esc(s.tz)} ≤ ${+s.max} min · ${WHERE[s.where] || ''}</span>`));
   return c.join('') || `<span class="av">keine Zeit eingetragen</span>`;
 }
+/* Vorschau kommende Woche (20.12.2026, Ollis Wunsch): Am Samstag und Sonntag zeigt „Woche“ unter der laufenden Woche auch schon die
+   kommende – aber nur, wenn für sie eigene Verfügbarkeit eingetragen ist (also wirklich geplant, nicht nur Standardwoche).
+   Ab Montag ist sie die laufende Woche, dann steht wieder nur eine Woche da. */
+function nextPreviewIdx() {
+  if (!PLAN || !S.setupDone) return -1;
+  const ci = curWeekIndex(), cw = PLAN.weeks[ci], nw = PLAN.weeks[ci + 1];
+  if (!cw || !nw || wi !== ci) return -1;
+  if (!(cw.week.start <= today && today <= E.addD(cw.week.start, 6))) return -1;
+  const dow = E.pD(today).getDay(); if (dow !== 6 && dow !== 0) return -1;
+  return S.weekAvail && S.weekAvail[nw.week.start] ? ci + 1 : -1;
+}
+function previewHints(wp) {
+  const out = [], all = PLAN.weeks.flatMap(x => x.days), day = d => E.DOW[d.d] + ' ' + dfmt(d.date);
+  const prevOf = d => all.find(x => x.date === E.addD(d.date, -1));
+  wp.days.filter(d => d.role === 'T').forEach(d => { const s = d.sessions.find(x => x.key || x.fixedT) || d.sessions[0], p = prevOf(d);
+    out.push({ hi: true, t: `${day(d)} ${s ? s.title : 'Test'}: am Vortag höchstens 45 Minuten locker${p && p.commuteDay ? ' und nicht mit dem Rad pendeln' : ''}, früh schlafen, normal essen.` }); });
+  const keys = wp.days.flatMap(d => d.sessions.filter(s => s.weekKey).map(s => day(d) + ' ' + s.title));
+  if (keys.length) out.push({ t: `Schlüsseleinheit${keys.length > 1 ? 'en' : ''}: ${keys.join(' · ')} – am Tag davor locker bleiben, Kohlenhydrate auffüllen, gut schlafen.` });
+  wp.days.filter(d => d.role === 'L').forEach(d => { const s = d.sessions.filter(x => x.sport === 'rad').sort((a, b) => b.min - a.min)[0];
+    out.push({ t: `Lange Ausfahrt ${day(d)}${s ? ' (' + H(s.min) + ' h)' : ''}: Verpflegung und bei Bedarf Licht am Vortag vorbereiten.` }); });
+  wp.days.forEach(d => d.sessions.filter(s => s.sport === 'lauf' && s.type === 'long').forEach(s => out.push({ t: `Langer Lauf ${day(d)} (${H(s.min)} h): ganz locker, Trinken mitnehmen.` })));
+  const pend = wp.days.filter(d => d.commuteDay && d.commuteMode === 'rad').map(day);
+  if (pend.length) out.push({ t: `Mit dem Rad pendeln: ${pend.join(', ')}.` });
+  const rest = wp.days.filter(d => (d.rest || d.restDay) && !d.event).map(day);
+  if (rest.length) out.push({ t: `Ruhetag: ${rest.join(', ')}.` });
+  if (wp.week.kind === 'recovery') out.push({ t: 'Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle.' });
+  wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
+  if (wp.more && wp.more.items.some(it => it.kind !== 'info')) out.push(wp.more.items.some(it => it.must) ? { hi: true, t: 'Hier MUSS mehr Zeit her – die Vorschläge stehen im Kasten weiter unten.' } : { t: 'Mehr Zeit wäre sinnvoll – die Vorschläge stehen im Kasten weiter unten.' });
+  if (!out.length) return '';
+  return `<section class="hints${out.some(x => x.hi) ? ' hi' : ''}"><strong>Hinweise für die kommende Woche</strong><ul>${out.map(x => `<li class="${x.hi ? 'hi' : ''}">${esc(x.t)}</li>`).join('')}</ul></section>`;
+}
 function viewWeek() {
   if (!PLAN) return `<p>Plan konnte nicht berechnet werden. Bitte <a href="#saison">Saisonziele</a> und <a href="#verfuegbarkeit">Verfügbarkeit</a> prüfen.</p>`;
   wi = Math.max(0, Math.min(wi, PLAN.weeks.length - 1));
-  const wp = PLAN.weeks[wi], w = wp.week, t = wp.totals, ph = E.PHASE[w.phase];
+  const ni = nextPreviewIdx();
+  const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
+  return unsynced + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
+    + (ni >= 0 ? `<section class="nextwk" id="kommendeWoche" aria-label="Kommende Woche">${weekBlock(ni, { preview: true })}</section>` : '');
+}
+function weekBlock(i, o) {
+  const pv = !!o.preview;
+  const wp = PLAN.weeks[i], w = wp.week, t = wp.totals, ph = E.PHASE[w.phase];
   const end = E.addD(w.start, 6);
   const fit = wp.endFit;
   const pct = (a) => t.endu + t.kraft ? (a / (t.endu + t.kraft) * 100).toFixed(1) : 0;
@@ -2928,12 +2968,12 @@ function viewWeek() {
       <div><div class="avail">${availChips(d)}</div>${ses || `<div class="empty">${d.rest || d.restDay ? 'Erholung' : d.past ? 'vorbei' : 'frei'}</div>`}${acts}${d.past && d.planned && !d.sessions.length && !(d.acts || []).length ? '' : ''}</div></div>`;
   }).join('');
   const goalLine = w.goal ? ` · ${esc(w.goal.name)}` : w.cGoal ? ` · ${esc(w.cGoal.name)} (C)` : '';
-  const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
-  return unsynced + offerCard() + planChgCard() + newLogicCard() + `<div class="wkhead"><div><span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
-      <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${wi + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
-    <div class="row"><button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div></div>
-  ${(() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
-  ${w.start <= today && today <= end ? hintBox() + ciCard() : ''}
+  return `<div class="wkhead"><div>${pv ? '<span class="tag">Kommende Woche · schon geplant</span> ' : ''}<span class="tag ph-${ph.c}">${ph.n} · ${KIND[w.kind] || ''}</span>
+      <h1>KW ${kw(w.start)} · ${dfmt(w.start)} – ${dfmt(end)}</h1><div class="mut">Woche ${i + 1} von ${PLAN.weeks.length}${goalLine}</div></div>
+    ${pv ? '' : `<div class="row">${o.next >= 0 ? `<button class="btn sm" data-act="tonext">Kommende Woche ↓</button>` : ''}<button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div>`}</div>
+  ${pv ? previewHints(wp) : ''}
+  ${pv ? '' : (() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
+  ${!pv && w.start <= today && today <= end ? hintBox() + ciCard() : ''}
   <div class="figs">
     <div class="fig1"><div class="num">${H(t.bike)}<span class="small mut"> h Rad</span></div><div class="lbl">Ziel ${H(t.target)} h Rad · dazu ${H(t.run + t.kraft)} h Sonstiges</div>${t.done != null ? `<div class="lbl">davon erledigt ${H(t.done)} h (mit echter Dauer, Rad + Lauf)</div>` : ''}
       <div class="split" aria-hidden="true"><i style="width:${pct(t.bike)}%;background:var(--acc)"></i><i style="width:${pct(t.run)}%;background:var(--run)"></i><i style="width:${pct(t.kraft)}%;background:var(--kraft)"></i></div>
@@ -2945,7 +2985,7 @@ function viewWeek() {
   ${(() => { const W = availWeeks(); const t = w.start === W.cur ? 'cur' : w.start === W.next ? 'next' : null; const own = S.weekAvail && S.weekAvail[w.start];
     return own ? '' : t ? `<p class="note">Geplant mit der Standardwoche, also so, wie es für deinen Trainingszuwachs am sinnvollsten wäre. <a href="#verfuegbarkeit" data-act="gotoavail" data-t="${t}">Deine Verfügbarkeit für KW ${kw(w.start)} eintragen</a></p>` : `<p class="note small">Idealplanung mit der Standardwoche – deine echte Verfügbarkeit trägst du kurz vorher ein.</p>`; })()}
   ${wp.more && E.addD(w.start, 6) >= today ? moreBox(wp.more) : ''}
-  <div class="row" style="margin:0 0 14px"><button class="btn sm" data-act="ics">Woche als Kalender (.ics)</button><button class="btn sm" data-act="zipweek">Rad-Workouts der Woche (.zip)</button></div>
+  <div class="row" style="margin:0 0 14px"><button class="btn sm" data-act="ics" data-wi="${i}">Woche als Kalender (.ics)</button><button class="btn sm" data-act="zipweek" data-wi="${i}">Rad-Workouts der Woche (.zip)</button></div>
   <div class="days">${days}</div>
   <details class="card planrules" style="margin-top:22px"><summary><strong>Warum diese Woche so aussieht</strong> – Phase, Wochentyp und Besonderheiten</summary><p>${esc(w.kind === 'load' && E.isWinter(w, S) ? 'Winter-Schwerpunkt: zwei Intervalleinheiten (VO2max und Schwelle) auf der Rolle, dazu lockerer Umfang und Kraftaufbau.' : ph.txt)}${w.kind === 'recovery' ? ' Entlastungswoche: rund 40 % weniger Umfang, keine harten Intervalle (' + esc(E.REF.praxis) + ').' : ''}${w.capped ? ' Umfang gedeckelt, damit die Fitness (CTL) nicht schneller als ' + (+S.profile.rampMax) + ' Punkte pro Woche steigt.' : ''}</p>
     ${wp.notes.map(n => `<p class="small">${esc(n)}</p>`).join('')}</details>`;
@@ -4643,6 +4683,7 @@ document.addEventListener('click', e => {
   if (!a && b.dataset.aid) { openAct(b.dataset.aid); return; }
   if (!a && b.dataset.sid) { openSession(b.dataset.sid); return; }
   if (a === 'prev') { wi--; route(); } else if (a === 'next') { wi++; route(); } else if (a === 'now') { wi = curWeekIndex(); route(); }
+  else if (a === 'tonext') { const el = document.getElementById('kommendeWoche'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (a === 'close') closeDlg();
   else if (a === 'pendok') { PEND = null; closeDlg(); saveFresh(); route(true); toast('Plan angepasst'); }
   else if (a === 'pendno') closeDlg();
@@ -4659,8 +4700,8 @@ document.addEventListener('click', e => {
   else if (a === 'doneundo') { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Wieder offen'); }
   else if (a === 'copy') { const s = findSession(b.dataset.sid); const t = s.title + '\n' + E.describe(s, S); navigator.clipboard && navigator.clipboard.writeText(t).then(() => toast('Kopiert'), () => toast('Kopieren nicht möglich')); }
   else if (a === 'zip1') { const s = findSession(b.dataset.sid); download(zwoName(s).replace(/\.zwo$/, '.zip'), E.zip([{ name: zwoName(s), data: E.toZwo(s) }])); }
-  else if (a === 'zipweek') { const wp = PLAN.weeks[wi]; const ss = wp.days.flatMap(d => d.sessions).filter(s => s.sport === 'rad' && s.date >= today && (!s.fixedT || s.lib)); if (!ss.length) { toast('Keine Radeinheiten offen.'); return; } download(`Etappenplan KW ${kw(wp.week.start)}.zip`, E.zip(ss.map(s => ({ name: zwoName(s), data: E.toZwo(s) })))); }
-  else if (a === 'ics') { const wp = PLAN.weeks[wi]; download(`Etappenplan KW ${kw(wp.week.start)}.ics`, E.toICS(wp, S)); }
+  else if (a === 'zipweek') { const wp = PLAN.weeks[b.dataset.wi != null ? +b.dataset.wi : wi]; const ss = wp.days.flatMap(d => d.sessions).filter(s => s.sport === 'rad' && s.date >= today && (!s.fixedT || s.lib)); if (!ss.length) { toast('Keine Radeinheiten offen.'); return; } download(`Etappenplan KW ${kw(wp.week.start)}.zip`, E.zip(ss.map(s => ({ name: zwoName(s), data: E.toZwo(s) })))); }
+  else if (a === 'ics') { const wp = PLAN.weeks[b.dataset.wi != null ? +b.dataset.wi : wi]; download(`Etappenplan KW ${kw(wp.week.start)}.ics`, E.toICS(wp, S)); }
   else if (a === 'fwd') { if (step < 3) { step++; route(); } else { S.setupDone = true; save(); location.hash = 'woche'; wi = curWeekIndex(); route(); } }
   else if (a === 'back') { step = Math.max(0, step - 1); route(); }
   else if (a === 'addgoal') {
