@@ -867,8 +867,8 @@ function planWeek0(st, w, today, ctx) {
     const isRest = !ev && !hasT && ((ex && ex.rest) || (ctx.sickToday && date === today) ? true : !!cfg.rest && !(ex && ex.max));
     const day = { d, date, past: date < today, event: ev || null, rest: isRest, commuteDay: !!cfg.commute && !isRest && !ev && !(ex && (ex.noCommute || ex.max)), commuteMode: null, cm, slots: [], sessions: [], role: 'easy', cap: Infinity, ex, noQ: !!(ex && ex.noQ), cfg, ownAvail: !!(st.weekAvail && st.weekAvail[w.start]) };
     if (!ev && !isRest) {
-      if (ex && ex.max) { const f = cfg.slots[0] || { tz: 'abends', where: 'beides', run: true, strength: true }; day.slots.push({ id: d + '-x', tz: f.tz, max: +ex.max, where: ex.where || f.where, run: f.run !== false, strength: f.strength !== false, used: 0, sports: [] }); }
-      else cfg.slots.forEach((s, j) => day.slots.push({ id: d + '-' + j, tz: s.tz, max: +s.max || 0, where: s.where, run: !!s.run, strength: !!s.strength, used: 0, sports: [] }));
+      if (ex && ex.max) { const f = cfg.slots[0] || { tz: 'abends', where: 'beides', run: true, strength: true }; day.slots.push({ id: d + '-x', tz: f.tz, max: +ex.max, where: ex.where || f.where, run: f.run !== false, strength: f.strength !== false, bike: f.bike !== false, used: 0, sports: [] }); }
+      else cfg.slots.forEach((s, j) => day.slots.push({ id: d + '-' + j, tz: s.tz, max: +s.max || 0, where: s.where, run: !!s.run, strength: !!s.strength, bike: s.bike !== false, used: 0, sports: [] }));   // bike: „Rad ok“ (20.12.2026, z. B. Dienstreise: nur Laufen)
       if (day.commuteDay && +cm.hin > 0 && +cm.heim > 0) {
         day.hin = { id: d + '-hin', tz: 'hin', max: +cm.hin, where: 'draussen', run: false, strength: false, used: 0, sports: [], fixed: true };
         const hMax = Math.max(+cm.heim, +((ex && ex.heimMax) || cm.heimMax || 0));
@@ -902,7 +902,7 @@ function planWeek0(st, w, today, ctx) {
      Schlüsseleinheit, nie am Tag davor, nie an einem Pendeltag (Athlet sitzt dann morgens und abends auf dem Rad).
      Begründung: In den Kraftstudien mit Radfahrern wurde Kraft ZUSÄTZLICH zum normalen Radtraining gemacht, nicht statt Grundlage;
      Interferenz betrifft vor allem den Kraftzuwachs und tritt bei Trainierten v. a. auf, wenn beides in derselben Einheit liegt. */
-  const KR_RIDE = 60, KR_RUN = 45, EASY_RUN = 45;     // „kurz“ am Krafttag (Festlegung des Athleten)
+  const KR_RIDE = 60, KR_RUN = 45, EASY_RUN = 45, KR_RUN_REST = 30;     // „kurz“ am Krafttag (Festlegung des Athleten)
   const grp = tz => ['hin', 'morgens'].includes(tz) ? 'am' : ['heim', 'abends'].includes(tz) ? 'pm' : 'day';
   const canAdd = (x, sl, o) => {
     const all = x.sessions.filter(q => q.sport !== 'event');
@@ -925,15 +925,15 @@ function planWeek0(st, w, today, ctx) {
   const D = i => days[i];
   /* Rad-Kapazität eines Tages (13.12.2026): eine Radeinheit pro Tag (Rolle bis zum Rollen-Maximum) bzw. Hin- plus Heimweg am Pendeltag.
      Damit prüft die Planung, wie viel Wochenumfang eine Tagesrolle (z. B. „locker vor Schlüsseltag“) kostet. */
-  const capDay = x => { if (!x || !open(x)) return 0; const sl = Math.max(0, ...x.slots.map(q => q.where === 'rolle' ? Math.min(q.max, +P.maxIndoor || 90) : q.max)); return x.hin ? Math.max(sl, x.hin.max + x.heim.max) : sl; };
+  const capDay = x => { if (!x || !open(x)) return 0; const sl = Math.max(0, ...x.slots.filter(q => q.bike).map(q => q.where === 'rolle' ? Math.min(q.max, +P.maxIndoor || 90) : q.max)); return x.hin ? Math.max(sl, x.hin.max + x.heim.max) : sl; };
 
   // ---------- Rennwoche ----------
   if (isRace && w.goal) {
     const evD = days.findIndex(x => x.event === w.goal);
     days.forEach(x => { if (x.event) x.sessions.push({ id: 's' + (++SID), sport: 'event', tz: 'tag', title: x.event.name || 'Rennen', min: 0, tss: eventTSS(x.event, st), date: x.date, why: 'Saisonziel ' + x.event.prio + '.', ref: null }); });
     const o = D(evD - 2);
-    if (o && open(o)) { const sl = o.slots.filter(s => s.max >= 45).sort((a, b) => b.max - a.max)[0]; if (sl) add(o, sl, mkBike('opener', Math.min(60, sl.max), null, { where: sl.where })); }
-    for (let d = 0; d < evD - 2; d++) { const x = D(d); if (!open(x) || used >= need) continue; const sl = x.slots.find(s => free(s) >= 45); if (sl) add(x, sl, mkBike('lit', Math.max(45, Math.min(60, free(sl), need - used + 15)), null, { where: sl.where, roleWhy: 'Rennwoche: kurz und locker, Beine frisch halten.' })); }
+    if (o && open(o)) { const sl = o.slots.filter(s => s.bike && s.max >= 45).sort((a, b) => b.max - a.max)[0]; if (sl) add(o, sl, mkBike('opener', Math.min(60, sl.max), null, { where: sl.where })); }
+    for (let d = 0; d < evD - 2; d++) { const x = D(d); if (!open(x) || used >= need) continue; const sl = x.slots.find(s => s.bike && free(s) >= 45); if (sl) add(x, sl, mkBike('lit', Math.max(45, Math.min(60, free(sl), need - used + 15)), null, { where: sl.where, roleWhy: 'Rennwoche: kurz und locker, Beine frisch halten.' })); }
     if (evD > 0) for (let d = evD + 1; d < 7; d++) D(d).slots = [];
     if (D(evD - 1)) D(evD - 1).role = 'preRace';
   } else {
@@ -958,13 +958,14 @@ function planWeek0(st, w, today, ctx) {
        wenn das Zeitfenster passt; sonst plant sie wie bisher und sagt es. Am Tag nach dem festgelegten langen Lauf keine Schlüsseleinheit. */
     const pinAt = k => days.findIndex(x => open(x) && x.ex && x.ex[k]);
     const longPinD = pinAt('longHere'), lrPinD = pinAt('lrHere');
-    const longSlot = (d, minL) => { const x = D(d); return x && open(x) && !x.fixedDay && !x.noQ && d !== lrPinD && !(ctx.noQToday && x.date === today) && !(ctx.lightUntil && x.date <= ctx.lightUntil) ? x.slots.filter(s => outdoorOk(s) && s.max >= (minL || 120)).sort((a, b) => b.max - a.max)[0] : null; };
+    const longSlot = (d, minL) => { const x = D(d); return x && open(x) && !x.fixedDay && !x.noQ && d !== lrPinD && !(ctx.noQToday && x.date === today) && !(ctx.lightUntil && x.date <= ctx.lightUntil) ? x.slots.filter(s => s.bike && outdoorOk(s) && s.max >= (minL || 120)).sort((a, b) => b.max - a.max)[0] : null; };
     const keySlot = (d, kt) => {
       const x = D(d); if (!x || !open(x) || x.fixedDay || d === lrPinD) return null;
       if (ctx.fatigueUntil && x.date <= ctx.fatigueUntil) return null;
       if (x.noQ || (ctx.noQToday && x.date === today)) return null;
       const T = BIKE[kt]; const c = [];
       for (const sl of x.slots) {
+        if (!sl.bike) continue;
         const indoor = sl.where === 'rolle';
         const cap = Math.min(sl.max, indoor ? P.maxIndoor : 999);
         if (cap >= T.min) c.push({ sl, dur: Math.min(cap, T.min + 15), fixed: false });
@@ -982,7 +983,7 @@ function planWeek0(st, w, today, ctx) {
     const b2bWanted = w.phase === 'peak' && w.kind === 'load' && P.backToBack;
     let Lc = wantLong ? [0, 1, 2, 3, 4, 5, 6].filter(d => longSlot(d)) : [null];
     if (wantLong && longPinD >= 0) { if (longSlot(longPinD)) Lc = [longPinD]; else notes.push(`Lange Ausfahrt am ${DOWL[longPinD]}: Dort gibt es kein Zeitfenster draußen von mindestens 2 h – die App legt sie auf den bestmöglichen anderen Tag.`); }
-    if (wantLong && !Lc.length) { Lc.push(null); notes.push('Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.'); }
+    if (wantLong && !Lc.length) { Lc.push(null); const lrBig = lrPinD >= 0 && D(lrPinD).slots.some(s => s.bike && outdoorOk(s) && s.max >= 120); notes.push((lrBig ? `Das einzige Zeitfenster draußen ≥ 2 h (${DOWL[lrPinD]}) ist für den langen Lauf festgelegt – diese Woche ohne lange Ausfahrt.` : 'Kein Zeitfenster draußen ≥ 2 h: diese Woche ohne lange Ausfahrt.') + (w.kind === 'recovery' ? ' In einer Entlastungswoche ist das kein Problem.' : '')); }
     const kDays = keys.map(kt => [0, 1, 2, 3, 4, 5, 6].filter(d => keySlot(d, kt)));
     /* Tag der langen Fahrt aus der Verfügbarkeit: je mehr Zeit draußen (bis zur gewünschten Länge), desto besser; der Tag mit dem
        längsten Fenster bekommt einen kleinen Vorzug. Wochentag oder Wochenende spielt keine Rolle (Trainerpraxis). */
@@ -1143,7 +1144,7 @@ function planWeek0(st, w, today, ctx) {
       const keepRest = ctx.keepRest || [];
       const isCur = ctx.doneMin != null;
       const testWeek = days.some(q => q.role === 'T');
-      const slotBike = q => q.where === 'rolle' ? Math.min(q.max, +P.maxIndoor || 90) : q.max;
+      const slotBike = q => !q.bike ? 0 : q.where === 'rolle' ? Math.min(q.max, +P.maxIndoor || 90) : q.max;
       const durs = (lo, hi) => { const top = Math.floor(hi / 15) * 15, o = new Set(); if (top < lo) return []; [lo, lo + 15, 60, 90, top - 30, top - 15, top].forEach(m => { if (m >= lo && m <= top) o.add(m); }); return [...o]; };   // wenige Längen reichen: der Nutzen steigt nur bis zum Wochenziel
       const HARD = ['Q', 'T', 'L', 'B2B', 'preRace'];
       const restDayOk = x => open(x) && !x.fixedDay && !HARD.includes(x.role) && (!isCur || x.date > today || keepRest.includes(x.date));
@@ -1186,7 +1187,7 @@ function planWeek0(st, w, today, ctx) {
           o.push({ k: 'kraft', ks: sl.id, kr: 1, sc: -krPen, restish: true });
           if (keep) return;
           slots.forEach(s2 => { const room = s2.id === sl.id ? s2.max - sDur : s2.max; for (const m of durs(45, Math.min(slotBike(s2), room, KR_RIDE, cap))) o.push({ k: 'kraft+ride', ks: sl.id, sl: s2.id, bike: m, kr: 1, type: rideType, sc: -krPen }); });
-          if (runOk && wantSR) slots.filter(s2 => s2.run).forEach(s2 => { const m = Math.min(srMin, KR_RUN, s2.id === sl.id ? s2.max - sDur : s2.max, cap); if (m >= 25) o.push({ k: 'kraft+run', ks: sl.id, rs: s2.id, run: m, kr: 1, sr: 1, sc: -krPen - 5 }); });
+          if (runOk && wantSR) slots.filter(s2 => s2.run).forEach(s2 => { const m = Math.min(srMin, KR_RUN_REST, s2.id === sl.id ? s2.max - sDur : s2.max, cap); if (m >= 25) o.push({ k: 'kraft+run', ks: sl.id, rs: s2.id, run: m, kr: 1, sr: 1, sc: -krPen, restish: true }); });   // Kraft + kurzer Lauf (≈ 30 min) an einem Tag – zählt wie „nur Kraft“ oder „nur kurzer Lauf“ als Ruhetag (Ollis Festlegung 20.12.2026)
         });
         if (runOk && wantSR) slots.filter(sl => sl.run).forEach(sl => {
           const m = Math.min(srMin, sl.max, cap); if (m < 25) return;
@@ -1213,13 +1214,17 @@ function planWeek0(st, w, today, ctx) {
       const bval = b => Math.min(b * 15, need) - .3 * Math.max(0, b * 15 - need);   // über dem Wochenziel nichts auffüllen
       const WR = [45, 30], WK = [40, 20];
       // Zustand als Zahl (gemischte Basis: Rad-Stufe, Kraft, Kraft gestern, Ruhetage, langer Lauf, kurze Läufe, Lauf gestern) – Arrays statt Objekte (schnell genug fürs Handy)
-      const cK = KRS + 1, cR = restNeed + 1, cL = wantLR + 1, cS = wantSR + 1, NS = (nB + 1) * cK * 2 * cR * cL * cS * 2, enc = (b, kr, kp, rs, lr, sr, rp) => ((((((b * cK + kr) * 2 + kp) * cR + rs) * cL + lr) * cS + sr) * 2 + rp);
+      /* Entlastungswoche (20.12.2026, Ollis Zustimmung nach Quellenprüfung): mindestens ein Tag ganz ohne Training – auch ohne Kraft und Lauf.
+         Trainerpraxis: Friel (ein Tag ganz frei), TrainerRoad (Beispielwoche mit vier Ruhetagen), Roadman (ein bis drei komplett freie Tage).
+         Ein Ruhetag aus der Verfügbarkeit erfüllt das schon. */
+      const needFree = w.kind === 'recovery' && !days.some(x => x.rest && !x.event) ? 1 : 0, cF = needFree + 1, WF = 150;
+      const cK = KRS + 1, cR = restNeed + 1, cL = wantLR + 1, cS = wantSR + 1, NS = (nB + 1) * cK * 2 * cR * cL * cS * 2 * cF, enc = (b, kr, kp, rs, lr, sr, rp, fz) => (((((((b * cK + kr) * 2 + kp) * cR + rs) * cL + lr) * cS + sr) * 2 + rp) * cF + (fz || 0));
       const V = [], BK = [], OP = [], RS = [];
       let act = [enc(Math.min(nB, Math.round(used / 15)), 0, 0, 0, 0, 0, 0)], prevV = new Float64Array(NS).fill(-Infinity); prevV[act[0]] = 0;
       days.forEach((x, d) => {
         const v1 = new Float64Array(NS).fill(-Infinity), bk = new Int32Array(NS), opi = new Int16Array(NS), rsf = new Uint8Array(NS), rOk = restDayOk(x), ops = OPTS[d], nxtAct = [];
         for (const key of act) {
-          let t = key; const rp = t % 2; t = (t - rp) / 2; const sr = t % cS; t = (t - sr) / cS; const lr = t % cL; t = (t - lr) / cL; const rs = t % cR; t = (t - rs) / cR; const kp = t % 2; t = (t - kp) / 2; const kr = t % cK; const b = (t - kr) / cK;
+          let t = key; const fz = t % cF; t = (t - fz) / cF; const rp = t % 2; t = (t - rp) / 2; const sr = t % cS; t = (t - sr) / cS; const lr = t % cL; t = (t - lr) / cL; const rs = t % cR; t = (t - rs) / cR; const kp = t % 2; t = (t - kp) / 2; const kr = t % cK; const b = (t - kr) / cK;
           const v0 = prevV[key];
           for (let oi = 0; oi < ops.length; oi++) {
             const op = ops[oi], okr = op.kr || 0, osr = op.sr || 0, olr = op.lr ? 1 : 0;
@@ -1234,7 +1239,9 @@ function planWeek0(st, w, today, ctx) {
             if (okr) v += WK[kr];
             if (osr) v += 10;
             if (op.run && rp) v -= 3;                                    // Läufe lieber nicht an zwei Tagen hintereinander
-            const nk = enc(nb, kr + okr, okr, rs + rest, lr | olr, sr + osr, op.run ? 1 : 0);
+            const ff = needFree && !fz && rOk && op.k === 'none' && !x.sessions.some(q => q.sport !== 'event') ? 1 : 0;
+            if (ff) v += WF;                                             // Entlastungswoche: ein Tag ganz frei
+            const nk = enc(nb, kr + okr, okr, rs + rest, lr | olr, sr + osr, op.run ? 1 : 0, fz | ff);
             if (v > v1[nk]) { if (v1[nk] === -Infinity) nxtAct.push(nk); v1[nk] = v; bk[nk] = key; opi[nk] = oi; rsf[nk] = rest; }
           }
         }
@@ -1302,6 +1309,7 @@ function planWeek0(st, w, today, ctx) {
       if (wantLR && !placedLR && lrPinD < 0) notes.push(`Langer Lauf (${fmtH(lrMin)} h): diese Woche kein passender Tag – er braucht ein Zeitfenster dieser Länge und liegt nie am Tag vor einer Schlüsseleinheit oder einem Test. Er weicht nur, wenn er mehr als 2 h Radumfang gekostet hätte.`);
       if (KRS && krN < KRS) notes.push(krN ? 'Diese Woche eine statt zwei Krafteinheiten: Für die zweite gibt es keinen Tag, der nicht Radumfang, den langen Lauf oder den Ruhetag kostet. In Studien wurde Kraft mit zwei Einheiten pro Woche aufgebaut und mit einer gehalten (Rønnestad et al. 2010) – mit einer pro Woche baut sie langsamer auf.'
         : 'Krafttraining: diese Woche kein passender Tag (nicht am Tag einer Schlüsseleinheit, eines Tests oder der langen Fahrt, nicht vor einem Test) – oder jeder mögliche Tag hätte Radumfang gekostet.');
+      if (needFree && !days.some(x => restDayOk(x) && !x.sessions.some(q => q.sport !== 'event'))) notes.push('Entlastungswoche ohne ganz freien Tag: Deine Zeitfenster lassen keinen Tag ohne Training zu. Halte die Einheiten dafür kurz und ganz locker.');
       if (restNeed && !days.some(x => x.restDay)) notes.push('Diese Woche ohne Ruhetag: Mit einem freien Tag wäre das Wochenziel in deinen Zeitfenstern nicht erreichbar. Halte dafür die lockeren Tage wirklich locker. ' + REF.ruhe);
       return top.v;
     }
@@ -1317,7 +1325,8 @@ function planWeek0(st, w, today, ctx) {
     days.forEach(x => x.sessions.filter(q => q.fixedT && q.int !== 'locker' && q.kind !== 'test').forEach(q => { if (['preQ', 'preT'].includes(x.role)) notes.push(`Dein Termin „${q.title}“ am ${DOWL[x.d]} liegt vor einem Schlüsseltag: dort wirklich locker bleiben – oder den Schlüsseltag mit „Tag anpassen“ verschieben.`); }));
     days.filter(x => x.restDay).forEach(x => {
       const ss = x.sessions.filter(q => q.sport !== 'event');
-      notes.push(`Ruhetag ${DOWL[x.d]}: ${ss.length ? (ss[0].sport === 'kraft' ? 'kein Rad, nur die Krafteinheit' : 'kein Rad, nur ein kurzer lockerer Lauf – optional') : 'ganz ohne Training'}. ${REF.ruhe}`);
+      const hk = ss.some(q => q.sport === 'kraft'), hl = ss.some(q => q.sport === 'lauf');
+      notes.push(`Ruhetag ${DOWL[x.d]}: ${ss.length ? (hk && hl ? 'kein Rad, nur Kraft und ein kurzer lockerer Lauf (optional)' : hk ? 'kein Rad, nur die Krafteinheit' : 'kein Rad, nur ein kurzer lockerer Lauf – optional') : 'ganz ohne Training'}. ${REF.ruhe}`);
     });
     const rl = { Q: 'Schlüsseleinheit', T: 'Test', L: 'lang', B2B: 'lang 2', rest: 'Ruhetag' };
     const struct = days.filter(x => rl[x.role]).map(x => DOW[x.d] + ' ' + rl[x.role]).join(' · ');
@@ -1361,6 +1370,9 @@ function longMin(st, w) {
   return w.kind === 'recovery' ? Math.round(m * .6 / 15) * 15 : m;
 }
 function timeNeeds(st, w, days, today, sess) {
+  /* Entlastungswoche: keine Vorschläge für mehr Zeit (20.12.2026, Ollis Prüfung). Ihr Sinn ist weniger Belastung; Friel und TrainerRoad
+     sehen dort keine lange Fahrt vor, Roadman nur eine kürzere und keine Pflicht. */
+  if (w.kind === 'recovery') return null;
   const futureOpen = days.filter(x => !x.past && !x.rest && !x.event);
   if (!futureOpen.length) return null;
   const openDays = days.filter(x => !x.past).length;
@@ -1369,13 +1381,15 @@ function timeNeeds(st, w, days, today, sess) {
   const items = [];
   const Lmin = longMin(st, w);
   const longS = sess.find(s => s.longRide && !s.b2b);
-  const outMax = x => Math.max(0, ...((x.slots || []).filter(s => s.where === 'draussen' || s.where === 'beides').map(s => +s.max || 0)));
-  const lDay = days.filter(x => !x.past && !x.event && !x.rest).sort((a, b) => outMax(b) - outMax(a) || b.d - a.d)[0];
+  const outMax = x => Math.max(0, ...((x.slots || []).filter(s => s.bike !== false && (s.where === 'draussen' || s.where === 'beides')).map(s => +s.max || 0)));
+  // nie einen Tag vorschlagen, der für den langen Lauf festgelegt oder belegt ist (Fehler bis 20.12.2026: „Fr bis 1:45 h freihalten“, obwohl dort 3 h für den langen Lauf standen)
+  const lrDay = x => (x.ex && x.ex.lrHere) || sess.some(s => s.date === x.date && s.sport === 'lauf' && (s.type === 'long' || s.lrun));
+  const lDay = days.filter(x => !x.past && !x.event && !x.rest && !lrDay(x)).sort((a, b) => outMax(b) - outMax(a) || b.d - a.d)[0];
   if (w.kind === 'load' || w.kind === 'recovery') {
     const have = longS ? longS.min : 0;
     if (have < Lmin - 10) {
-      const target = longS ? days.find(x => x.date === longS.date) : (lDay && !lDay.past && !lDay.event ? lDay : days.filter(x => !x.past && !x.event && x.d >= 5).slice(-1)[0]);
-      if (target) {
+      const target = longS ? days.find(x => x.date === longS.date) : (lDay && !lDay.past && !lDay.event ? lDay : days.filter(x => !x.past && !x.event && x.d >= 5 && !lrDay(x)).slice(-1)[0]);
+      if (target && outMax(target) < Lmin) {                         // hat der Tag schon genug Zeit draußen, fehlt keine Zeit
         items.push({ kind: 'max', date: target.date, value: Lmin, why: `Lange Ausfahrt: In der Phase „${PHASE[w.phase].n}“ sollte sie mindestens ${fmtH(Lmin)} h dauern${have ? ` (geplant sind nur ${fmtH(have)} h)` : ' – diese Woche passt keine hinein'}. Für ein Ultra-Ziel ist sie der spezifischste Reiz (Trainerpraxis).` });
         gap -= Lmin - have;
       }
@@ -1694,8 +1708,10 @@ function runPlan(st, today, actsAll, hist, tf) {
   weeks.slice(0, 2).forEach((wp, i) => {
     const it = wp.more && wp.more.items.find(x => x.kind === 'max'); if (!it) return;
     const l = longMin(st2, wp.week); let streak = 0;
-    if (i === 1) { const cur = weeks[0].days.flatMap(d => d.sessions).find(x => x.longRide && !x.b2b); if (cur && cur.min >= l * .75) { it.must = false; } else streak = 1; }
-    if (it.must !== false) for (let k = 1; k <= 4; k++) { const ws = addD(wp.week.start, -7 * (k + i)); if (ws < addD(today, -35)) break; if (longOk(ws, l)) break; streak++; }
+    if (i === 1) { const cur = weeks[0].days.flatMap(d => d.sessions).find(x => x.longRide && !x.b2b); if (cur && cur.min >= l * .75) { it.must = false; } else if (weeks[0].week.kind !== 'recovery') streak = 1; }
+    // Entlastungswochen zählen weder als Treffer noch als Ausfall (20.12.2026); vergangene erkennt die App am Wochenprotokoll
+    const wasRec = ws => /^Entlastungswoche/.test(String(((st2.planLog || {})[ws]) || ''));
+    if (it.must !== false) for (let k = 1; k <= 4; k++) { const ws = addD(wp.week.start, -7 * (k + i)); if (ws < addD(today, -35)) break; if (wasRec(ws)) continue; if (longOk(ws, l)) break; streak++; }
     it.must = streak >= 1;
     it.why += it.must ? ` MUSS: Das ist schon die ${streak + 1}. Woche in Folge ohne passende lange Ausfahrt. Für dein Ultra-Ziel ist sie der wichtigste Reiz – fällt sie weiter aus, stagniert die Ausdauer auf langen Strecken. Bitte ein Fenster von mindestens ${fmtH(l)} h freihalten (draußen; notfalls Rolle plus Rest draußen). ${REF.praxis}`
       : ` Einmal ausfallen ist unkritisch – entscheidend ist die Regelmäßigkeit über die Wochen. Fällt sie auch nächste Woche aus, wird sie zum Muss. ${REF.praxis}`;
@@ -1867,6 +1883,7 @@ const easyRunSess = q => q.sport === 'lauf' && (q.type === 'easy' || q.type === 
 function bikeForRun(id, o, d) {
   if (!BIKE[id] || !LIB[id] || LIB[id].grp !== 'easy' || BIKE[id].zone !== 'Z2' || !o) return null;   // Grundlage (Z2) entspricht einem lockeren Lauf; Kurbeln (Z1) wäre für gleiche Belastung viel zu lang
   const need = needMin(id), ss = (d && d.sessions) || [], sl = d && (d.slots || []).find(q => q.id === o.slotId);
+  if (sl && sl.bike === false) return null;                         // Zeitfenster ohne Rad (z. B. Dienstreise)
   let cap = sl && +sl.max ? sl.max - ss.filter(q => q !== o && q.slotId === o.slotId && q.sport !== 'event').reduce((a, q) => a + (+q.min || 0), 0) : Math.round(o.min * 1.5);
   const tss = m => bikeTSS(BIKE[id].build(m).filter(x => x[0] > 0));
   let m = Math.max(need, Math.min(o.min, cap));
@@ -2481,7 +2498,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '20.12.2026';
+const APP_VERSION = '20.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2856,7 +2873,7 @@ function planChgCard() {
 function logWeek() {
   if (!PLAN || !S.setupDone || !canAuto()) return;
   const wp = PLAN.weeks[curWeekIndex()]; if (!wp || wp.week.start > today) return;
-  const snap = wp.days.map(d => E.DOW[d.d] + ': ' + (d.sessions.map(x => x.title + ' ' + x.min + "'").join(', ') || '–')).join(' | ');
+  const snap = (wp.week.kind === 'recovery' ? 'Entlastungswoche · ' : '') + wp.days.map(d => E.DOW[d.d] + ': ' + (d.sessions.map(x => x.title + ' ' + x.min + "'").join(', ') || '–')).join(' | ');   // Kennung „Entlastungswoche“ braucht die Planung (Serie ohne lange Ausfahrt)
   S.planLog = S.planLog || {};
   if (S.planLog[wp.week.start] === snap) return;
   S.planLog[wp.week.start] = snap;
@@ -2911,7 +2928,7 @@ function availChips(day) {
   const cfg = day.cfg || S.days[day.d];
   if (day.restDay) c.push(`<span class="av">Ruhetag – geplant</span>`);
   if (day.commuteDay) c.push(`<span class="av">Pendeln ${+day.cm.hin} + ${+day.cm.heim}${day.heim && day.heim.flex ? '–' + day.heim.max : ''} min${day.commuteMode === 'rad' ? ' · Rad' : day.commuteMode === 'auto' ? ' · nicht nötig' : ''}</span>`);
-  cfg.slots.forEach(s => c.push(`<span class="av">${TZ[s.tz] || esc(s.tz)} ≤ ${+s.max} min · ${WHERE[s.where] || ''}</span>`));
+  cfg.slots.forEach(s => c.push(`<span class="av">${TZ[s.tz] || esc(s.tz)} ≤ ${+s.max} min · ${s.bike === false ? 'kein Rad' + (s.run ? ' · Laufen' : '') + (s.strength ? ' · Kraft' : '') : WHERE[s.where] || ''}</span>`));
   return c.join('') || `<span class="av">keine Zeit eingetragen</span>`;
 }
 /* Vorschau kommende Woche (20.12.2026, Ollis Wunsch): Am Samstag und Sonntag zeigt „Woche“ unter der laufenden Woche auch schon die
@@ -3516,6 +3533,7 @@ function fWeek(base, arr, title, intro) {
       <label class="inl">Tageszeit${sel(`${base}.${i}.slots.${j}.tz`, s.tz, [['morgens', 'morgens'], ['mittags', 'mittags'], ['abends', 'abends'], ['tag', 'ganztags']])}</label>
       <label class="inl">Höchstens (min)<input type="number" inputmode="numeric" data-k="${base}.${i}.slots.${j}.max" value="${+s.max}"></label>
       <label class="inl">Wo${sel(`${base}.${i}.slots.${j}.where`, s.where, [['rolle', 'Rolle'], ['draussen', 'draußen'], ['beides', 'beides']])}</label>
+      <label class="chk"><input type="checkbox" data-k="${base}.${i}.slots.${j}.bike" ${s.bike !== false ? 'checked' : ''}>Rad ok</label>
       <label class="chk"><input type="checkbox" data-k="${base}.${i}.slots.${j}.run" ${s.run ? 'checked' : ''}>Laufen ok</label>
       <label class="chk"><input type="checkbox" data-k="${base}.${i}.slots.${j}.strength" ${s.strength ? 'checked' : ''}>Kraft ok</label>
       <button class="btn sm" data-act="delslot" data-b="${base}" data-i="${i}" data-j="${j}">Entfernen</button></div>`).join('')}
@@ -3531,7 +3549,7 @@ function fBikePrefs() {
     <label class="f">Rhythmus${sel('prefs.loadPattern', P.loadPattern, [[2, '2 Wochen Belastung : 1 Entlastung'], [3, '3 : 1']])}</label></div>
   <label class="chk"><input type="checkbox" data-k="prefs.backToBack" ${P.backToBack ? 'checked' : ''}>Back-to-Back-Wochenenden in der spezifischen Phase</label>
   <label class="chk"><input type="checkbox" data-k="prefs.winterVO2" ${P.winterVO2 ? 'checked' : ''}>Winter-Schwerpunkt VO2max (Dez.–Feb.: zwei Intervalleinheiten pro Woche)</label>
-  <p class="note">Ruhetag: kein Rad; höchstens ein kurzer optionaler Lauf oder eine Krafteinheit. Die App setzt ihn nur, wenn das Wochenziel in deinen Zeitfenstern trotzdem erreichbar bleibt; in Entlastungswochen kommt einer dazu. Die lange Ausfahrt legt die App auf den Tag mit dem längsten Zeitfenster draußen – trag sie also einfach über deine Zeiten in der <a href="#verfuegbarkeit">Verfügbarkeit</a> ein. Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
+  <p class="note">Ruhetag: kein Rad; höchstens Kraft und/oder ein kurzer lockerer Lauf (rund 30 min). Die App setzt ihn nur, wenn das Wochenziel in deinen Zeitfenstern trotzdem erreichbar bleibt; in Entlastungswochen kommt einer dazu, und mindestens ein Tag bleibt ganz ohne Training. Die lange Ausfahrt legt die App auf den Tag mit dem längsten Zeitfenster draußen – trag sie also einfach über deine Zeiten in der <a href="#verfuegbarkeit">Verfügbarkeit</a> ein. Ob VO2max im Winter oder später kommt, ist laut Studienlage weniger wichtig als der Gesamtumfang; im Winter passt es gut zu kurzen Rolleneinheiten.</p></section>`;
 }
 function fRunStrength() {
   const P = S.prefs, F = P.focus;
@@ -3894,7 +3912,7 @@ function viewSettings() {
     void wp;
     if (!own) return `${need}<section><h2>Verfügbarkeit ${lab(ws)}</h2><p class="note">Für diese Woche hast du noch nichts eingetragen. Geplant wird mit der Standardwoche – also so, wie es für deinen Trainingszuwachs am sinnvollsten wäre.</p>
       <div class="row"><button class="btn pri" data-act="wkown" data-ws="${ws}">Verfügbarkeit für diese Woche eintragen</button></div></section>`;
-    return `${need}${fWeek('weekAvail.' + ws, own, 'Verfügbarkeit ' + lab(ws), 'Gilt nur für diese Woche. Trag pro Tag ein, wie viel Zeit du <strong>höchstens</strong> hast – die App nutzt nur, was sinnvoll ist, und meldet, wo mehr Zeit nötig wäre.')}
+    return `${need}${fWeek('weekAvail.' + ws, own, 'Verfügbarkeit ' + lab(ws), 'Gilt nur für diese Woche. Trag pro Tag ein, wie viel Zeit du <strong>höchstens</strong> hast – die App nutzt nur, was sinnvoll ist, und meldet, wo mehr Zeit nötig wäre. Ohne Haken bei „Rad ok“ plant sie in dem Zeitfenster nur Laufen oder Kraft (z. B. auf Dienstreise).')}
       <div class="row"><button class="btn sm" data-act="wkstd" data-ws="${ws}">Angaben löschen (wieder Standardwoche)</button></div>`;
   };
   const tabs = [['cur', 'Diese Woche'], ['next', 'Kommende Woche'], ['std', 'Standardwoche']];
@@ -4463,7 +4481,7 @@ function fitInfo() {
 function sysPrompt() {
   const g = (S.goals || []).slice().sort((a, b) => a.start < b.start ? -1 : 1).map(x => `${x.name} (${x.prio}, ${x.start}${x.km ? ', ' + x.km + ' km' : ''}, ${x.sport})`).join('; ') || 'keine eingetragen';
   const P = S.prefs, p = S.profile;
-  const days = E.daysFor(S, availWeeks().cur).map((d, i) => `${E.DOW[i]}: ${d.rest ? 'Ruhetag' : [d.commute ? 'Pendeltag' : '', ...d.slots.map(s => `${s.tz} ≤${s.max} min ${s.where}`)].filter(Boolean).join(', ') || 'keine Zeit'}`).join(' | ');
+  const days = E.daysFor(S, availWeeks().cur).map((d, i) => `${E.DOW[i]}: ${d.rest ? 'Ruhetag' : [d.commute ? 'Pendeltag' : '', ...d.slots.map(s => `${s.tz} ≤${s.max} min ${s.bike === false ? 'ohne Rad' + (s.run ? ', Laufen' : '') + (s.strength ? ', Kraft' : '') : s.where}`)].filter(Boolean).join(', ') || 'keine Zeit'}`).join(' | ');
   const wp = PLAN ? PLAN.weeks[curWeekIndex()] : null;
   return `Du bist der Coach in der Trainings-App „Etappenplan“ für einen Ausdauersportler (Ultra-Radsport, dazu Laufen und Kraft). Antworte auf Deutsch, knapp und klar (meist unter 180 Wörtern, auf dem Handy gelesen), mit Begründung. Nutze einfache Markdown-Formatierung (fett, Listen), keine Tabellen.
 
@@ -4712,7 +4730,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'goalform') { goalForm = b.dataset.v === '1'; route(true); if (goalForm) setTimeout(() => { const n = $('#gN'); if (n) n.focus(); }, 0); }
   else if (a === 'delgoal') { const snap = JSON.stringify(S), g = S.goals.find(x => x.id === b.dataset.id); S.goals = S.goals.filter(x => x.id !== b.dataset.id); route(true); settingChanged(`Saisonziele: „${g ? g.name : ''}“ entfernt`, snap); }
-  else if (a === 'addslot') { const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster hinzugefügt (abends, 60 min, Rolle)`; baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', run: true, strength: true }); route(true); settingChanged(r, snap); }
+  else if (a === 'addslot') { const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster hinzugefügt (abends, 60 min, Rolle)`; baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', bike: true, run: true, strength: true }); route(true); settingChanged(r, snap); }
   else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
   else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '', aid: b.dataset.aid || null }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
