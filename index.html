@@ -689,13 +689,17 @@ function buildSeason(st, today, opt) {
     w.kind = (dist - 1) % LP === 0 ? 'recovery' : 'load';
     w.dist = dist; w.anchored = hasAnchor;
   }
-  /* FTP-Test nach jeder zweiten Entlastungswoche – wie der 3:1-Rhythmus fest vom Ziel aus gezählt (21.12.2026). Vorher zählte die App ab heute:
-     Begann die Testwoche, war die Entlastungswoche davor nicht mehr in der Liste, der Test rutschte in die Zukunft und kam nie an. */
+  /* Belastungswoche direkt nach einer Entlastungswoche: bevorzugter Platz für den FTP-Test. Ob einer fällig ist, entscheidet runPlan (testWeeks). */
   const running = (st.profile.hoursDate && monday(st.profile.hoursDate) < W[0].start) || Object.keys(st.planLog || {}).some(k => k < W[0].start);
   for (let x = 0; x < n; x++) {
-    const w = W[x]; if (w.kind !== 'load' || !['base', 'build'].includes(w.phase) || w.dist == null) continue;
-    const q = w.anchored ? w.dist / LP : (w.dist - 2) / LP;
-    if (Number.isInteger(q) && q % 2 === 0 && (x ? W[x - 1].kind === 'recovery' : running)) w.ftpTest = true;
+    const w = W[x]; if (w.kind !== 'load') continue;
+    if (w.phase === 'peak') {   /* erste spezifische Woche: davor liegt immer eine Entlastungswoche. Test nur mit mindestens zwei Wochen Abstand zum Rennen */
+      let c = 0; while (x + c < n && W[x + c].phase === 'peak') c++;
+      const g = w.segGoal; if (g && diffDays(w.start, g.start) >= 14 && (x ? W[x - 1].kind === 'recovery' : running && c === (g.prio === 'A' ? 3 : 2))) w.postRec = true;
+      continue;
+    }
+    if (!['base', 'build'].includes(w.phase) || w.dist == null) continue;
+    if (x ? W[x - 1].kind === 'recovery' : running && Number.isInteger(w.anchored ? w.dist / LP : (w.dist - 2) / LP)) w.postRec = true;
   }
   W.forEach(w => { delete w.dist; delete w.anchored; });
   for (const g of goals) if (g.prio === 'C') { const x = wIdx(g.start); W[x].cGoal = g; }
@@ -891,7 +895,7 @@ function planWeek0(st, w, today, ctx) {
     days.push(day);
   }
   const notes = [];
-  if (w.testSkip) notes.push(`Der FTP-Test entfällt diese Woche: Deine ${w.testSkip.p} W über 20 min vom ${w.testSkip.date.slice(8)}.${w.testSkip.date.slice(5, 7)}. belegen die FTP schon. Dafür steht eine normale Schlüsseleinheit im Plan.`);
+  if (w.testSkip) notes.push(`Der FTP-Test entfällt diese Woche: Deine ${w.testSkip.p} W über 20 min vom ${w.testSkip.date.slice(8)}.${w.testSkip.date.slice(5, 7)}. belegen die FTP schon. Dafür steht eine normale Schlüsseleinheit im Plan. Der nächste Test folgt etwa 6–8 Wochen nach diesem Tag.`);
   const open = x => !x.past && !x.rest && !x.event;
   const allSlots = () => days.flatMap(x => [...x.slots, ...(x.hin ? [x.hin, x.heim] : [])]);
   const availMin = allSlots().reduce((s, x) => s + x.max, 0);
@@ -993,7 +997,7 @@ function planWeek0(st, w, today, ctx) {
     const hasC = days.some(x => x.event);
     const longPossible = !hasC && !isRace && !ctx.longDone && fixedLong == null && [0, 1, 2, 3, 4, 5, 6].some(d => longSlot(d));
     const keys = ctx.keysOverride ? ctx.keysOverride.slice() : keyList(w, st, !longPossible);   // ohne lange Fahrt: volle Zahl an Schlüsseleinheiten
-    if (fixedTest.some(i => i >= 0 && i <= 6)) { const fi = keys.indexOf('ftp'); if (fi >= 0) keys.splice(fi, 1); }
+    if (fixedTest.some(i => i >= 0 && i <= 6 && !D(i).past)) { const fi = keys.indexOf('ftp'); if (fi >= 0) keys.splice(fi, 1); }
     if (hardIn.length) { keys.splice(Math.max(0, keys.length - (hardIn.length - fixedTest.filter(i => i >= 0 && i <= 6 && keyList(w, st).includes('ftp')).length))); notes.push(`Eigene${hardIn.length > 1 ? ' harte Termine ersetzen' : 'r harter Termin ersetzt'} diese Woche ${hardIn.length > 1 ? 'Schlüsseleinheiten' : 'eine Schlüsseleinheit'} – zwei harte Reize mehr wären zu viel.`); }
     const wantLong = !hasC && w.kind !== 'race' && !ctx.longDone && fixedLong == null;
     const b2bWanted = w.phase === 'peak' && w.kind === 'load' && P.backToBack;
@@ -1026,6 +1030,7 @@ function planWeek0(st, w, today, ctx) {
         if (keys[i] === 'ftp') {                                     // Test nur ausgeruht
           if (hard.has(k - 1)) return;
           if (D(k - 1) && D(k - 1).event) return;
+          if (w.testFresh && (k < 2 || hard.has(k - 2) || (D(k - 2) && D(k - 2).event) || lrPinD === k - 2)) return;   /* ohne Entlastungswoche davor: zwei lockere Tage vor dem Test */
         }
       }
       let sc = 0;
@@ -1067,7 +1072,7 @@ function planWeek0(st, w, today, ctx) {
       const saveKeys = keys.slice();
       const kept = dropIdx === -1 ? [] : saveKeys.filter((_, i) => i !== dropIdx);
       keys.splice(0, keys.length, ...kept);
-      dropPen = 15 * (saveKeys.length - kept.length) + (dropIdx === 0 || dropIdx === -1 ? 5 : 0);
+      dropPen = 15 * (saveKeys.length - kept.length) + (dropIdx === 0 || dropIdx === -1 ? 5 : 0) + (w.testMake && saveKeys.includes('ftp') && !kept.includes('ftp') ? 15 : 0);   /* Nachholtest geht vor */
       tryCombo(L, B, ks);
       dropPen = 0;
       keys.splice(0, keys.length, ...saveKeys);
@@ -1112,6 +1117,7 @@ function planWeek0(st, w, today, ctx) {
       days.forEach(x => {
         if (x.noQ || (ctx.noQToday && x.date === today) || (ctx.lightUntil && x.date <= ctx.lightUntil && !x.past)) { x.lightOnly = true; x.cap = Math.min(x.cap, 60); }
         if (ctx.painToday && x.date === today) x.noRun = true;
+        if (w.testFresh && D(x.d + 2) && D(x.d + 2).role === 'T' && !['Q', 'T', 'L', 'B2B'].includes(x.role)) { x.lightOnly = true; x.cap = Math.min(x.cap, 60); }
       });
       // ---------- Schlüsseleinheiten ----------
       plan.ks.forEach((k, i) => {
@@ -1504,7 +1510,7 @@ function recentHours(acts, today) {
   return a.reduce((s, x) => s + (+x.dur || 0), 0) / 3600 / 3;
 }
 /* Tests erkennen: geplant als Test oder am Dateinamen */
-const isFtpTest = a => !!((a.plan && a.plan.type === 'ftp') || /ftp/i.test(a.file || ''));
+const isFtpTest = a => !!(a.testDay || (a.plan && a.plan.type === 'ftp') || /ftp/i.test(a.file || ''));
 const isCpTest = a => !!((a.plan && a.plan.type === 'cp') || /cp.?test|3.?7.?12/i.test(a.file || ''));
 /* Rolle oder draußen? Eigene Angabe vor Messdaten vor Name. Maximalwerte drinnen und draußen sind nicht austauschbar – deshalb getrennt auswerten. */
 const ENVN = { rolle: 'Rolle', draussen: 'draußen' };
@@ -1520,7 +1526,10 @@ function effort(a, w) {
   if (b === 1) return { ok: true, why: 'von dir als Bestwert übernommen' };
   if (b === 0) return { ok: false, why: 'von dir verworfen' };
   if (a.maxEffort) return { ok: true, why: 'von dir als voll gefahren markiert' };
-  if (w === 1200 && isFtpTest(a)) return { ok: true, why: 'FTP-Test' };
+  if (w === 1200 && isFtpTest(a)) {   /* abgebrochen oder andere Fahrt desselben Tages: 20 min nicht durchgehend hart → kein gültiger Test (22.12.2026) */
+    const h = a.mmpHR && a.mmpHR[1200], full = h && h.hard != null ? h.hard >= .8 : !+a.ftpUsed || +(a.mmp || {})[1200] >= .88 * a.ftpUsed;
+    return full ? { ok: true, why: 'FTP-Test' } : { ok: null, why: 'kein vollständiger FTP-Test: 20 min nicht durchgehend hart' };
+  }
   if ([180, 420, 720].includes(w) && isCpTest(a)) return { ok: true, why: 'CP-Test' };
   return { ok: null, why: 'nicht als Maximalleistung übernommen' };
 }
@@ -1546,12 +1555,35 @@ function bestOpen(acts, today, prof) {
   const from = addD(today, -BESTD);
   return (acts || []).filter(a => a.date >= from && a.date <= today).flatMap(a => bestCands(a, acts, prof)).sort((x, y) => x.w - y.w || (x.date < y.date ? 1 : -1));
 }
-/* Belegt eine frische Maximalleistung die FTP schon? Dann braucht die kommende Testwoche keinen FTP-Test (21.12.2026).
-   20 min aus einem Test oder übernommen, höchstens 28 Tage vor Wochenbeginn, FTP daraus nicht mehr als 3 % unter der eingestellten – Trainerpraxis. */
-function freshMax(acts, ws, prof) {
-  const ftp = +(prof || {}).ftp || 0;
-  return (acts || []).filter(a => a.sport === 'rad' && !a.unreliable && a.mmp && +a.mmp[1200] && a.date < ws && a.date >= addD(ws, -28) && effort(a, 1200).ok === true && a.mmp[1200] * .95 >= .97 * ftp)
-    .sort((x, y) => x.date < y.date ? 1 : -1)[0] || null;
+/* ---------- FTP-Test: Abstand und Nachholen (Ollis Vorgabe 21.12.2026) ----------
+   Alle 6–8 Wochen, in der Woche nach einer Entlastungswoche. Fällt ein Test aus (nicht gefahren, abgebrochen, kein Platz), holt ihn die App am
+   nächsten geeigneten Termin nach. Der Abstand zählt ab dem letzten gültigen Test bzw. ab übernommenen 20 min, die die FTP belegen (Trainerpraxis). */
+const isFtpSess = x => !!x && (x.type === 'ftp' || (x.type === 'termin' && x.lib === 'ftp'));
+/* 20 min übernommen und FTP daraus nicht mehr als 3 % unter der eingestellten */
+const provesFtp = (a, prof) => a.sport === 'rad' && !a.unreliable && !!a.mmp && +a.mmp[1200] > 0 && effort(a, 1200).ok === true && a.mmp[1200] * .95 >= .97 * (+(prof || {}).ftp || 0);
+function testDays(st) {   /* Tage, an denen ein FTP-Test geplant war oder ist */
+  const s = new Set((st.termine || []).filter(t => t.lib === 'ftp').map(t => t.date)), dp = st.dayPlan || {};
+  Object.keys(dp).forEach(k => { if (/^\d{4}-/.test(k) && Array.isArray(dp[k]) && dp[k].some(isFtpSess)) s.add(k); });
+  return s;
+}
+/* gültige Belege: gefahrener Test, von Hand abgehakter oder ausgewerteter Test, übernommener 20-min-Bestwert */
+function testProof(st, acts, days) {
+  const l = [];
+  (acts || []).forEach(a => {
+    if (!a || a.sport !== 'rad' || a.unreliable) return;
+    if (a.manual) { if (days.has(a.date)) l.push({ date: a.date, test: true }); return; }
+    if (!a.mmp || !+a.mmp[1200] || effort(a, 1200).ok !== true) return;
+    if (isFtpTest(a)) l.push({ date: a.date, test: true }); else if (provesFtp(a, st.profile)) l.push({ date: a.date, test: false, p: +a.mmp[1200] });
+  });
+  (st.profile.ftpLog || []).forEach(x => { if (x.date && /^FTP-Test/.test(x.basis || '') && !x.aid) l.push({ date: x.date, test: true }); });
+  return l.sort((x, y) => x.date < y.date ? -1 : 1);
+}
+/* Ist in dieser Woche (nach Entlastung) ein Test fällig? LP = Wochen von Entlastung zu Entlastung. Ab 6 Wochen ja; knapp darunter, wenn es
+   sonst deutlich mehr als 8 würden. */
+function testDue(last, ws, LP) {
+  if (!last) return true;
+  const g = (diffDays(last, ws) + 1) / 7;
+  return g >= 5.8 || (g >= 4.8 && 6 - g <= g + LP - 8);
 }
 /* W′-Verbrauch des härtesten Intervalls (zusammenhängende Schritte über CP, ohne Erholung gerechnet) – reine Anzeige */
 function wUse(s, prof) {
@@ -1719,6 +1751,7 @@ function runPlan(st, today, actsAll, hist, tf) {
   let lastBike = null;
   if (anc && monday(anc) < ps) {
     const prev = buildSeason(st, anc, { taperFactor: tf });
+    const tdp = testDays(st); prev.forEach(w => { if ([0, 1, 2, 3, 4, 5, 6].some(q => (st.dayPlan || {})[addD(w.start, q)] && tdp.has(addD(w.start, q)))) w.ftpTest = true; });
     const lw = prev.filter(w => w.start < ps && w.kind === 'load').pop();
     if (lw) {
       sopt.loadH0 = lw.loadH; sopt.runStart = lw.runBase; sopt.lrStart = lw.lrBase; sopt.rampFirst = true;
@@ -1751,20 +1784,43 @@ function runPlan(st, today, actsAll, hist, tf) {
     else { ctx.fatigueUntil = addD(today, 2); ctx.tsb = tsb; ctx.fatigueWhy = 'tsb'; }   // ohne Check-in oder mit mäßigem Check-in: vorsichtig
   }
   const season = buildSeason(st2, today, sopt);
-  /* Testwoche ohne Test, wenn eine übernommene Maximalleistung die FTP frisch belegt. Steht der Test schon im gespeicherten Plan der laufenden Woche, bleibt er. */
-  season.forEach(w => {
-    if (w.start <= today) {   /* laufende Woche: Es gilt, was schon im Plan steht – weder kommt ein Test dazu, noch fällt einer weg */
-      const sv = [0, 1, 2, 3, 4, 5, 6].map(i => (st.dayPlan || {})[addD(w.start, i)]).filter(Boolean);
-      if (sv.length) { if (sv.some(d => d.some(x => x.type === 'ftp'))) w.ftpTest = true; else delete w.ftpTest; return; }
-    }
-    if (!w.ftpTest) return;
-    const m = freshMax(actsAll, w.start, st.profile); if (!m) return;
-    delete w.ftpTest; w.testSkip = { date: m.date, p: +m.mmp[1200] };
-  });
   // Auch montags über planCurrentWeek: sonst galt der gespeicherte Tagesplan am Montag nicht, und eine Änderung plante den schon
   // gefahrenen Montag neu (Fehler bis 14.12.2026 b: Pendeln erledigt, danach stand dort ein langer Lauf).
   const todayDone = (actsAll || []).some(a => a && a.date === today && !a.deleted);
-  const weeks = season.map((w, i) => i === 0 && w.start <= today ? planCurrentWeek(st2, w, today, ctx, acts, todayDone) : planWeek(st2, w, today, i === 0 ? ctx : {}));
+  /* FTP-Tests Woche für Woche: Der nächste richtet sich danach, wann der letzte stattfindet – und ob er überhaupt Platz hatte (Ollis Vorgabe 21.12.2026) */
+  const LP = (+st.prefs.loadPattern || 3) + 1, tDays = testDays(st), proof = testProof(st, actsAll, tDays).filter(x => x.date <= today), dpl = st.dayPlan || {};
+  const isDone = d => proof.some(x => x.date >= d);
+  let last = proof.length ? proof[proof.length - 1] : null, lastTest = (proof.filter(x => x.test).pop() || {}).date || null;
+  const lost = [...tDays].filter(d => d < today && d >= addD(today, -42) && !isDone(d)).sort();
+  Object.keys(dpl).forEach(k => { const ws = k.slice(2); if (k.startsWith('t:') && ws <= today && ws >= addD(today, -42) && !isDone(ws) && ![...tDays].some(d => d >= ws && d <= addD(ws, 6))) lost.push(ws); });   /* Test war vorgesehen und ist durch eine eigene Änderung herausgefallen */
+  const lost0 = lost.sort().pop() || null; let pending = lost0;
+  const fixedT = (st.termine || []).filter(t => t.lib === 'ftp' && t.date >= today && !isDone(t.date)).map(t => t.date).sort();
+  ctx.ftpOk = proof.map(x => x.date);
+  const ds = d => `${DOWL[(pD(d).getDay() + 6) % 7]}, ${+d.slice(8)}.${+d.slice(5, 7)}.`;
+  const weeks = season.map((w, i) => {
+    const end = addD(w.start, 6), cur = i === 0 && w.start <= today, sv = cur ? [0, 1, 2, 3, 4, 5, 6].map(q => dpl[addD(w.start, q)]).filter(Array.isArray) : [];
+    const running = sv.length > 0;   /* laufende Woche: weder kommt ungefragt ein Test dazu, noch fällt einer weg */
+    if (running) {
+      if (sv.some(l => l.some(x => x.type === 'ftp')) || (dpl['t:' + w.start] && !isDone(w.start)) || (lost0 && lost0 >= w.start)) { w.ftpTest = true; if (!w.postRec) w.testFresh = true; if (lost0) w.testMake = true; }
+    } else if (w.kind === 'load' && (['base', 'build'].includes(w.phase) || w.postRec) && !fixedT.some(d => d >= w.start && d <= addD(w.start, 27))) {
+      if (pending) { w.ftpTest = true; w.testMake = true; if (!w.postRec) w.testFresh = true; }
+      else if (w.postRec && testDue(last && last.date, w.start, LP)) w.ftpTest = true;
+      else if (w.postRec && last && !last.test && testDue(lastTest, w.start, LP)) w.testSkip = { date: last.date, p: last.p };
+    }
+    const wp = cur ? planCurrentWeek(st2, w, today, ctx, acts, todayDone) : planWeek(st2, w, today, i === 0 ? ctx : {});
+    const day = wp.days.find(d => d.date >= today && d.sessions.some(isFtpSess));
+    if (day) {
+      const auto = day.sessions.some(x => x.type === 'ftp'), wk = last ? Math.round(diffDays(last.date, day.date) / 7) : null;
+      if (auto && !isDone(day.date)) wp.notes.push(pending ? `FTP-Test am ${DOWL[day.d]}: Nachholtermin für den ausgefallenen Test. Er ersetzt eine Schlüsseleinheit${w.testFresh ? '; an den zwei Tagen davor bleibt es locker, weil keine Entlastungswoche vorausgeht' : ' und liegt günstig nach der Entlastungswoche'}.`
+        : `FTP-Test am ${DOWL[day.d]}: nach der Entlastungswoche${wk != null && wk <= 12 ? `, rund ${wk} Wochen nach dem letzten` : ''}. Ziel sind 6–8 Wochen Abstand (Trainerpraxis).`);
+      last = { date: day.date, test: true }; lastTest = day.date; pending = null;
+    } else if (w.ftpTest && !running) { pending = pending || w.start; wp.notes.push('Der FTP-Test ist fällig, passt diese Woche aber nicht mit frischen Beinen in deine Zeitfenster. Die App holt ihn am nächsten geeigneten Termin nach.'); }
+    return wp;
+  });
+  if (lost0) {   /* ausgefallener Test: in der laufenden Woche sagen, wann er nachgeholt wird */
+    const nx = weeks.flatMap(wp => wp.days).find(d => d.date >= today && d.sessions.some(isFtpSess)), part = (actsAll || []).some(a => a.date === lost0 && a.sport === 'rad' && a.testDay && !a.manual);
+    weeks[0].notes.unshift(`Der FTP-Test ${tDays.has(lost0) ? 'vom ' + ds(lost0) + (part ? ' war nicht vollständig (20 min nicht durchgehend hart)' : ' ist ausgefallen') : 'dieser Woche hatte keinen Platz mehr'}. ${nx ? `Nachholtermin: ${ds(nx.date)}` : 'Vor deinem Ziel gibt es keinen geeigneten Termin mehr.'}`);
+  }
   if (ctx.tsbHint != null) weeks[0].notes.unshift(`Deine Form liegt bei ${Math.round(ctx.tsbHint)} (hohe Ermüdung laut Belastungsrechnung), dein Check-in ist aber unauffällig – der Plan bleibt. Achte auf Schlaf und Kohlenhydrate. Die Grenze −30 ist eine Faustregel, kein validierter Wert.`);
   if (ctx.noQToday && weeks[0].ciUsed !== false) weeks[0].notes.unshift(cs.sick ? 'Check-in: krank gemeldet – heute keine Schlüsseleinheit. Bei Fieber oder Beschwerden unterhalb des Halses gar nicht trainieren (Trainerpraxis „Neck-Check“).'
     : cs.pain ? 'Check-in: Schmerzen gemeldet – heute nur locker Rad, kein Lauf, keine Kraft und keine Schlüsseleinheit. Halten die Schmerzen an, ärztlich oder physiotherapeutisch abklären lassen.'
@@ -1861,10 +1917,12 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
     const isToday = d.date === today;   // begonnener Tag: Geplantes gilt als eingeplant, nicht als verpasst
     d.sessions.forEach(s => {
       if (s.sport !== 'rad') return;
-      const did = bikeMin >= s.min * .5 || isToday;
+      const isT = isFtpSess(s), did = isT && ctx.ftpOk ? ctx.ftpOk.includes(d.date) || isToday : bikeMin >= s.min * .5 || isToday;
+      if (isT && !did && bikeMin >= s.min * .5 && !pastHard.includes(d.d)) pastHard.push(d.d);   /* abgebrochener Test war trotzdem hart */
+      if (isT && s.type !== 'ftp') { if (!did && keysAll.includes('ftp')) missed.push({ title: s.title, d: d.d, date: d.date, type: 'ftp', part: bikeMin >= s.min * .5 }); return; }
       if (keysAll.includes(s.type) && s.key) {
         if (did) { const i = remaining.indexOf(s.type); if (i >= 0) remaining.splice(i, 1); doneKeys++; if (!pastHard.includes(d.d)) pastHard.push(d.d); }
-        else missed.push({ title: s.title, d: d.d, date: d.date, type: s.type });
+        else missed.push({ title: s.title, d: d.d, date: d.date, type: s.type, part: isT && bikeMin >= s.min * .5 });
       }
       if (s.longRide && !s.b2b && did) longDone = true;
     });
@@ -1876,7 +1934,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const openDates = full.days.filter(d => d.date >= cut).map(d => d.date);
   const stored = !!frozen['v:' + w.start] && openDates.length > 0 && openDates.every(dt => Array.isArray(frozen[dt]));
   const reasons = [];
-  missed.forEach(m => { m.r = { id: 'miss:' + m.date + ':' + m.type, old: m.date < at, txt: `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren.` }; reasons.push(m.r); });
+  missed.forEach(m => { m.r = { id: 'miss:' + m.date + ':' + m.type, old: m.date < at, txt: `${m.title} vom ${DOWL[m.d]} wurde ${m.part ? 'nicht vollständig' : 'nicht'} gefahren.${m.type === 'ftp' ? ' Er soll am nächsten geeigneten Tag nachgeholt werden.' : ''}` }; reasons.push(m.r); });
   pastDays.filter(d => pastHard.includes(d.d) && !d.sessions.some(x => x.key || x.longRide || x.type === 'ftp')).forEach(d => {
     const as = (acts || []).filter(a => a.date === d.date), tss = Math.round(as.reduce((t, a) => t + (+a.tss || 0), 0)), IF = Math.max(0, ...as.map(a => +a.IF || 0));
     reasons.push({ id: 'hard:' + d.date, d: d.d, old: d.date < at, txt: `${DOWL[d.d]} war deutlich härter als geplant (${tss} TSS${IF ? ', IF ' + IF.toFixed(2).replace('.', ',') : ''}).` });
@@ -1893,7 +1951,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   pastHard = pastHard.filter(dd => { const r = reasons.find(x => x.d === dd); return !r || used(r); });
   // Keine Trainingsschulden: geplante Schlüsseleinheiten zuerst, Verpasstes nur, wenn es zusätzlich mit genug Erholung passt.
   // Fällt eine weg, dann die verpasste (der Planer streicht bei Platzmangel die hintere). Die lange Fahrt wird nie dafür geopfert. Trainerpraxis.
-  remaining.sort((a, b) => (missed.some(m => m.type === a) ? 1 : 0) - (missed.some(m => m.type === b) ? 1 : 0) || keysAll.indexOf(a) - keysAll.indexOf(b));
+  remaining.sort((a, b) => (b === 'ftp') - (a === 'ftp') || (missed.some(m => m.type === a) ? 1 : 0) - (missed.some(m => m.type === b) ? 1 : 0) || keysAll.indexOf(a) - keysAll.indexOf(b));
   const pastActs = (acts || []).filter(a => a.date >= w.start && a.date < today && a.sport === 'rad');
   const recent = (acts || []).some(a => a.date >= addD(today, -14));
   // begonnener Tag: gefahren oder geplant, je nachdem was mehr ist (der Rest von heute kommt ja noch)
@@ -1947,6 +2005,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const futureKey = res.days.some(d => d.date >= cut && d.sessions.some(s => s.weekKey));
   res.days.forEach(d => { if (d.date < cut) d.sessions.forEach(s => { if (s.weekKey && futureKey) { s.weekKey = false; } }); });
   missed.forEach(m => {
+    if (m.type === 'ftp') return;   /* Hinweis zum Test kommt aus testWeeks: Er entfällt nicht, sondern wird nachgeholt */
     if (!used(m.r)) { res.notes.unshift(`${m.title} vom ${DOWL[m.d]} wurde nicht gefahren. Die übrigen Tage bleiben, wie sie geplant sind.`); return; }
     const again = res.days.find(d => d.date >= today && d.sessions.some(s => s.type === m.type));
     res.notes.unshift(again ? `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren – nachgeholt am ${DOWL[again.d]}, mit genug Abstand zu harten Tagen.` : `${m.title} vom ${DOWL[m.d]} wurde nicht gefahren und passt nicht mehr hinein, ohne die geplanten Einheiten oder die lange Fahrt zu stören – sie entfällt ersatzlos. Trainingsschulden gibt es nicht.`);
@@ -2019,6 +2078,7 @@ function formOn(plan, date) { const p = plan.proj.series.find(x => x.date === da
 const planUse = a => !!a && !a.keepPlan && !a.ask;
 function planAll(st, today, acts) {
   acts = (acts || []).map(a => normAct(a, st));
+  const tds = testDays(st); acts.forEach(a => { if (a.sport === 'rad' && a.mmp && a.date <= today && tds.has(a.date)) a.testDay = true; else if (a.testDay) delete a.testDay; });
   const pacts = acts.filter(planUse);
   const hist = history(st, pacts, today);
   const goalA = goalsSorted(st, today).find(g => g.prio === 'A');
@@ -2131,7 +2191,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, freshMax, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2592,7 +2652,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '21.12.2026';
+const APP_VERSION = '21.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2907,10 +2967,11 @@ function keepDays() {
   const vk = 'v:' + wp.week.start; if (!wp.newLogic && S.dayPlan[vk] !== E.PLANVER) { S.dayPlan[vk] = E.PLANVER; stp(vk); n++; }   // neue Logik nur nach „Ja“
   const dk = 'dec:' + wp.week.start, dec = S.dayPlan[dk], nd = Object.assign({}, dec); (wp.reasons || []).forEach(r => { if (r.used) nd[r.id] = 1; });   // schon eingeplante Gründe nicht erneut fragen
   if (!dec || JSON.stringify(nd) !== JSON.stringify(dec)) { S.dayPlan[dk] = nd; stp(dk); n++; }
+  const tk = 't:' + wp.week.start; if (wp.week.ftpTest && !S.dayPlan[tk]) { S.dayPlan[tk] = 1; stp(tk); n++; }   // Testwoche merken: fällt der Test durch eine Änderung heraus, wird er nachgeholt
   const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; stp(ak); n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
   if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; stp(nk); n++; }
-  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|dec|fix):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
+  const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|t|dec|fix):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
   if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg2', JSON.stringify(PLANCHG)); } catch (e) { } }
 }
@@ -3391,7 +3452,8 @@ function bestPending() { return ACTS.filter(a => a.askBest && !a.ask && a.date >
 function testOff(a) {
   if (!PLAN || !a.mmp || !a.mmp[1200]) return null;
   const x = Object.assign({}, a, { best: Object.assign({}, a.best, { 1200: 1 }) });
-  const w = PLAN.weeks.find(wp => wp.week.start > today && wp.week.ftpTest && E.freshMax([x], wp.week.start, S.profile)); return w ? w.week.start : null;
+  if (!E.provesFtp(x, S.profile)) return null;
+  const w = PLAN.weeks.find(wp => wp.week.start > today && wp.week.ftpTest); return w && !E.testDue(a.date, w.week.start, (+S.prefs.loadPattern || 3) + 1) ? w.week.start : null;
 }
 function bestDialog(a) {
   const c = E.bestCands(a, ACTS, S.profile); if (!c.length) return;
@@ -3537,7 +3599,8 @@ function planRulesHtml() {
     <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Kostet ein festgelegter langer Lauf eine Schlüsseleinheit oder die lange Ausfahrt, steht das in den Hinweisen – mit einem empfohlenen Tag; geändert wird nichts ohne dich. Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
-    <li><strong>Bestwerte und Tests:</strong> Bringt eine neue Fahrt über 3 bis 20 min den höchsten Wert der letzten 90 Tage, fragt die App: übernehmen oder verwerfen. Nur übernommene Werte und Tests zählen für FTP-Vorschlag, CP, W′ und VO2max; Rolle und draußen werden getrennt ausgewertet. FTP und CP ändern sich nur auf Knopfdruck. Der FTP-Test entfällt, wenn 20 min aus den vier Wochen davor die FTP schon belegen (Trainerpraxis). <span class="mut">${q(R.best)} ${q(R.drin)} ${q(R.wstr)}</span></li>
+    <li><strong>Bestwerte und Tests:</strong> Bringt eine neue Fahrt über 3 bis 20 min den höchsten Wert der letzten 90 Tage, fragt die App: übernehmen oder verwerfen. Nur übernommene Werte und Tests zählen für FTP-Vorschlag, CP, W′ und VO2max; Rolle und draußen werden getrennt ausgewertet. FTP und CP ändern sich nur auf Knopfdruck. </li>
+    <li><strong>FTP-Test:</strong> alle 6–8 Wochen in der Woche nach einer Entlastungswoche, am Tag davor höchstens 45 min locker. Der Abstand zählt ab dem letzten vollständigen Test oder ab übernommenen 20 min, die deine FTP belegen. Fällt ein Test aus oder brichst du ihn ab, wird er am nächsten geeigneten Termin nachgeholt: in der laufenden Woche als Vorschlag, den du bestätigst, sonst in der nächsten Belastungswoche. Geht keine Entlastungswoche voraus, bleiben die zwei Tage davor locker. In Entlastungs-, Renn- und Taperwochen sowie in den letzten zwei Wochen vor einem Rennen plant die App keinen Test (Trainerpraxis). <span class="mut">${q(R.best)} ${q(R.drin)} ${q(R.wstr)}</span></li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
   </ol>`;
 }
