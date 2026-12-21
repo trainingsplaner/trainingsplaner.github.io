@@ -139,6 +139,7 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .steplist{display:grid;gap:4px;margin:10px 0}
 .steplist div{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:8px;font-size:15px;padding:6px 0;border-bottom:1px solid var(--line)}
 .steplist b{white-space:nowrap}
+.steplist .bz{min-height:36px;font-size:14px;gap:6px}
 .steplist.kv div{grid-template-columns:minmax(0,1fr) auto}
 .steplist.ex div{grid-template-columns:12px minmax(0,1fr)}.steplist .exc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;min-width:0}.steplist .exc .small{overflow-wrap:anywhere}
 .exblock{margin:16px 0 6px}.exblock h3{font-size:18px;margin:0 0 2px}.exblock>p{margin:0 0 6px}
@@ -345,7 +346,7 @@ function defaultState() {
   const slot = (tz, max, where, run, strength) => ({ tz, max, where, run, strength });
   return {
     version: 3, setupDone: false, updated: '', lastBackup: null,
-    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, map: 0, cs: '', vo2est: 0, vo2start: 0, vo2startDate: '', durDrop: null, testLog: [] },
+    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, cpEnv: '', map: 0, cs: '', vo2est: 0, vo2start: 0, vo2startDate: '', durDrop: null, testLog: [] },
     goals: [],
     days: [
       { commute: false, rest: true, slots: [] },
@@ -395,6 +396,9 @@ const REF = {
   night: 'Trainerpraxis im Ultra-Radsport (Licht, Kleidung, Verpflegung und Müdigkeit testen); keine Studienlage.',
   check: 'Saw et al. 2016, Br J Sports Med (Review, 56 Studien): Selbstauskünfte zu Befinden reagieren auf Belastungsänderungen zuverlässiger als gängige objektive Werte.',
   ftp20: 'MacInnis et al. 2019 (IJSPP): Das 20-min-Zeitfahren ist gut reproduzierbar und hängt eng mit der 60-min-Leistung zusammen (R² = 0,92). Gough et al. 2025 (Preprint, noch nicht begutachtet): reproduzierbar, aber 95 % der 20-min-Leistung hielten die Fahrer im Mittel nur 42 ± 17 min – die 95-%-Regel ist eine Näherung.',
+  drin: 'Maximalwerte über 1, 3, 5 und 14 min lagen draußen höher als drinnen, die Critical Power ebenso; die Autoren raten davon ab, beide gleichzusetzen (Vergleich drinnen/draußen, core.ac.uk/download/524742432.pdf).',
+  best: 'Bestwerte aus Training und Rennen bilden das Leistungsvermögen ab etwa 5 min insgesamt gut ab, bei kürzeren Dauern oder reinen Trainingsdaten können gezielte Tests nötig sein (PubMed 35894875). Bestwerte sind oft nicht maximal gefahren (Leo et al. 2022, Eur J Appl Physiol) – deshalb entscheidest du.',
+  wstr: 'Mit CP und W′ lassen sich Intervalle über der Schwelle auf die eigene Reserve abstimmen; wie schnell sich W′ in der Pause erholt, ist individuell sehr verschieden (Übersicht in Sports 2020, 8:123).',
   cp: 'Karsten et al. 2015 (Eur J Appl Physiol): Maximale Anstrengungen über 12, 7 und 3 min (in dieser Reihenfolge) mit 30 min Pause liefern im Feld eine valide CP-Schätzung (Schätzfehler rund 4,5–6 %). 30 min Pause reichen für eine valide CP, aber nicht für ein genaues W′ (Vergleich 30 min, 3 h und 24 h Pause, PubMed 27531664). Der 3-min-All-out-Test (Vanhatalo et al. 2007) kommt mit einem Versuch aus, braucht aber konstanten Widerstand; im isokinetischen Modus war er nicht valide (Karsten et al. 2014).',
   ramp: 'Rampentest bis zur Erschöpfung: Standard für die maximale aerobe Leistung (MAP). Die FTP-Faustregel „75 % der besten Minute“ ist Herstellerpraxis ohne belastbare Validierung.',
   durTT: 'Frontiers in Sports and Active Living 2025: Heimtest mit 5- und 20-min-Zeitfahren frisch und nach 1.000 kJ bei 70–80 % der 20-min-Leistung. Erfolgreichere Amateure verloren im 20-min-Test im Mittel 6,5 %, weniger erfolgreiche 12,5 %.',
@@ -683,9 +687,17 @@ function buildSeason(st, today, opt) {
     const hasAnchor = a < n && ['peak', 'taper', 'race'].includes(W[a].phase);
     const dist = hasAnchor ? a - x : Math.round(diffDays(REFMON, w.start) / 7) + 1;
     w.kind = (dist - 1) % LP === 0 ? 'recovery' : 'load';
+    w.dist = dist; w.anchored = hasAnchor;
   }
-  let rec = 0;
-  for (let x = 1; x < n; x++) if (W[x - 1].kind === 'recovery') { rec++; if (rec % 2 === 1 && W[x].kind === 'load' && ['base', 'build'].includes(W[x].phase)) W[x].ftpTest = true; }
+  /* FTP-Test nach jeder zweiten Entlastungswoche – wie der 3:1-Rhythmus fest vom Ziel aus gezählt (21.12.2026). Vorher zählte die App ab heute:
+     Begann die Testwoche, war die Entlastungswoche davor nicht mehr in der Liste, der Test rutschte in die Zukunft und kam nie an. */
+  const running = (st.profile.hoursDate && monday(st.profile.hoursDate) < W[0].start) || Object.keys(st.planLog || {}).some(k => k < W[0].start);
+  for (let x = 0; x < n; x++) {
+    const w = W[x]; if (w.kind !== 'load' || !['base', 'build'].includes(w.phase) || w.dist == null) continue;
+    const q = w.anchored ? w.dist / LP : (w.dist - 2) / LP;
+    if (Number.isInteger(q) && q % 2 === 0 && (x ? W[x - 1].kind === 'recovery' : running)) w.ftpTest = true;
+  }
+  W.forEach(w => { delete w.dist; delete w.anchored; });
   for (const g of goals) if (g.prio === 'C') { const x = wIdx(g.start); W[x].cGoal = g; }
   // Umfang
   const cap = Math.min(+st.profile.maxWeekHours || 99, weekAvailMin(st) / 60);   // ohne feste Obergrenze begrenzen nur die Zeitfenster
@@ -879,6 +891,7 @@ function planWeek0(st, w, today, ctx) {
     days.push(day);
   }
   const notes = [];
+  if (w.testSkip) notes.push(`Der FTP-Test entfällt diese Woche: Deine ${w.testSkip.p} W über 20 min vom ${w.testSkip.date.slice(8)}.${w.testSkip.date.slice(5, 7)}. belegen die FTP schon. Dafür steht eine normale Schlüsseleinheit im Plan.`);
   const open = x => !x.past && !x.rest && !x.event;
   const allSlots = () => days.flatMap(x => [...x.slots, ...(x.hin ? [x.hin, x.heim] : [])]);
   const availMin = allSlots().reduce((s, x) => s + x.max, 0);
@@ -1493,35 +1506,71 @@ function recentHours(acts, today) {
 /* Tests erkennen: geplant als Test oder am Dateinamen */
 const isFtpTest = a => !!((a.plan && a.plan.type === 'ftp') || /ftp/i.test(a.file || ''));
 const isCpTest = a => !!((a.plan && a.plan.type === 'cp') || /cp.?test|3.?7.?12/i.test(a.file || ''));
-/* War ein Bestleistungs-Abschnitt ein echter, stramm gefahrener Versuch?
-   Test oder eigene Markierung zählen immer. Sonst entscheidet der Puls: Ab 94 % des Schwellenpulses (Untergrenze von Friels Rad-Zone 4)
-   gilt ein Abschnitt als stramm. Zusätzlich muss das Fenster fast ganz hart gefahren sein (≥ 80 % der Zeit mit ≥ 88 % FTP im 30-s-Mittel),
-   damit keine lockeren Minuten den Schnitt verwässern. Praxisregel, nicht studienvalidiert. */
-const STRAMM = .94;
-function effort(a, w, lthr) {
+/* Rolle oder draußen? Eigene Angabe vor Messdaten vor Name. Maximalwerte drinnen und draußen sind nicht austauschbar – deshalb getrennt auswerten. */
+const ENVN = { rolle: 'Rolle', draussen: 'draußen' };
+function envOf(a) {
+  if (a.env === 'rolle' || a.env === 'draussen') return a.env;
+  if (a.indoor != null) return a.indoor ? 'rolle' : 'draussen';
+  return /whoosh|zwift|rouvy|indoor|virtu|rolle/i.test((a.file || '') + ' ' + (a.name || '')) ? 'rolle' : 'draussen';
+}
+/* Zählt ein Bestwert als Maximalleistung? (21.12.2026, Ollis Idee: nach dem Hochladen fragen) Nur Tests und selbst übernommene Werte.
+   Vorher reichte „durchgehend hart, Puls ≥ 94 % der Schwelle“ – das erfüllen auch normale Schwellen- und Sweet-Spot-Intervalle, die CP wurde zu niedrig. */
+function effort(a, w) {
+  const b = a.best && a.best[w];
+  if (b === 1) return { ok: true, why: 'von dir als Bestwert übernommen' };
+  if (b === 0) return { ok: false, why: 'von dir verworfen' };
   if (a.maxEffort) return { ok: true, why: 'von dir als voll gefahren markiert' };
   if (w === 1200 && isFtpTest(a)) return { ok: true, why: 'FTP-Test' };
   if ([180, 420, 720].includes(w) && isCpTest(a)) return { ok: true, why: 'CP-Test' };
-  const h = a.mmpHR && a.mmpHR[w];
-  if (!h) return { ok: null, why: 'Puls im Abschnitt nicht ausgewertet – Datei erneut hochladen' };
-  if (!lthr) return { ok: null, why: 'Schwellenpuls im Profil fehlt' };
-  const need = Math.round(STRAMM * lthr), top = Math.max(h.peak || 0, h.end);
-  if (h.hard != null) {
-    if (h.hard < .8) return { ok: false, why: `nur ${Math.round(h.hard * 100)} % des Fensters hart gefahren – der Schnitt enthält lockere Minuten` };
-    return top >= need ? { ok: true, why: `durchgehend hart, Puls bis ${top} (stramm ab ${need})` } : { ok: false, why: `Puls nur bis ${top} (stramm ab ${need})` };
-  }
-  // ältere Uploads ohne Abschnittsprüfung: Schnittpuls muss zeigen, dass das Fenster weitgehend hart war
-  const avgNeed = Math.round((w <= 180 ? .85 : .9) * lthr);
-  if (h.end < need) return { ok: false, why: `Puls am Ende nur ${h.end} (stramm ab ${need})` };
-  return h.avg >= avgNeed ? { ok: true, why: `Puls am Ende ${h.end}, im Schnitt ${h.avg}` } : { ok: false, why: `Puls im Schnitt nur ${h.avg} (nötig ≥ ${avgNeed}) – der Abschnitt enthält lockere Minuten` };
+  return { ok: null, why: 'nicht als Maximalleistung übernommen' };
+}
+/* Neuer Bestwert? Höchster Wert dieser Dauer seit 90 Tagen (Rolle/draußen getrennt) und hoch genug, dass er maximal gewesen sein kann.
+   Die Untergrenzen (Vielfaches der FTP) liegen über den üblichen Intervallvorgaben – Praxisregel, nicht studienvalidiert; die Entscheidung trifft der Mensch. */
+const BESTW = { 180: 1.20, 300: 1.12, 420: 1.08, 480: 1.07, 720: 1.04, 1200: 1.02 }, BESTD = 90;
+function bestCands(a, acts, prof) {
+  const ftp = +(prof || {}).ftp || 0; if (!a || a.sport !== 'rad' || a.unreliable || !a.mmp || !ftp) return [];
+  const env = envOf(a), from = addD(a.date, -BESTD);
+  const oth = (acts || []).filter(x => x.id !== a.id && x.sport === 'rad' && !x.unreliable && x.mmp && x.date >= from && envOf(x) === env);
+  const ws = Object.keys(BESTW).map(Number), out = [];
+  ws.forEach(w => {
+    const p = +a.mmp[w]; if (!p || effort(a, w).ok !== null || p < BESTW[w] * ftp) return;
+    if (oth.some(x => +x.mmp[w] >= p)) return;
+    if (ws.some(v => v >= 1.4 * w && +a.mmp[v] >= .97 * p)) return;          /* Teil einer längeren, gleich harten Belastung: über die kurze Dauer nicht maximal */
+    const h = a.mmpHR && a.mmpHR[w]; if (h && h.hard != null && h.hard < .8) return;   /* lockere Minuten im Fenster */
+    const pr = oth.filter(x => effort(x, w).ok === true).sort((x, y) => y.mmp[w] - x.mmp[w])[0];
+    out.push({ w, min: w / 60, p, env, id: a.id, date: a.date, hr: h ? h.peak || h.end : null, prev: pr ? { p: +pr.mmp[w], date: pr.date } : null });
+  });
+  return out;
+}
+function bestOpen(acts, today, prof) {
+  const from = addD(today, -BESTD);
+  return (acts || []).filter(a => a.date >= from && a.date <= today).flatMap(a => bestCands(a, acts, prof)).sort((x, y) => x.w - y.w || (x.date < y.date ? 1 : -1));
+}
+/* Belegt eine frische Maximalleistung die FTP schon? Dann braucht die kommende Testwoche keinen FTP-Test (21.12.2026).
+   20 min aus einem Test oder übernommen, höchstens 28 Tage vor Wochenbeginn, FTP daraus nicht mehr als 3 % unter der eingestellten – Trainerpraxis. */
+function freshMax(acts, ws, prof) {
+  const ftp = +(prof || {}).ftp || 0;
+  return (acts || []).filter(a => a.sport === 'rad' && !a.unreliable && a.mmp && +a.mmp[1200] && a.date < ws && a.date >= addD(ws, -28) && effort(a, 1200).ok === true && a.mmp[1200] * .95 >= .97 * ftp)
+    .sort((x, y) => x.date < y.date ? 1 : -1)[0] || null;
+}
+/* W′-Verbrauch des härtesten Intervalls (zusammenhängende Schritte über CP, ohne Erholung gerechnet) – reine Anzeige */
+function wUse(s, prof) {
+  const cp = +(prof || {}).cp, W = +(prof || {}).wprime, ftp = +(prof || {}).ftp;
+  if (!cp || !W || !ftp || !s || s.sport !== 'rad' || !s.steps || !LIB[s.type] || LIB[s.type].cat !== 'VO2max') return null;
+  let cur = 0, sec = 0, best = null;
+  s.steps.forEach(x => {
+    const p = (x[1] + x[2]) / 2 * ftp, t = x[0] * 60;
+    if (p > cp) { cur += (p - cp) * t; sec += t; if (!best || cur > best.j) best = { j: cur, sec }; } else { cur = 0; sec = 0; }
+  });
+  return best && best.j >= 300 ? { kJ: best.j / 1000, sec: Math.round(best.sec), pct: Math.round(best.j / W * 100), cp, wprime: W } : null;
 }
 /* FTP: Referenz ist der letzte Test (oder die zuletzt bewusst gesetzte FTP).
-   Trainingsdaten zählen nur, wenn sie danach liegen und der Puls einen Maximalversuch zeigt. */
+   Trainingsdaten zählen nur, wenn sie danach liegen und als Bestwert übernommen wurden. */
 function eftp(acts, today, prof) {
-  prof = prof || {}; const lthr = +prof.lthr || 0;
+  prof = prof || {};
   const rad = (acts || []).filter(a => a.sport === 'rad' && !a.unreliable && a.mmp);
   let ref = null;
-  rad.filter(isFtpTest).forEach(a => { if (a.mmp[1200] && (!ref || a.date > ref.date)) ref = { v: Math.round(a.mmp[1200] * .95), date: a.date, id: a.id, aid: a.id, basis: `FTP-Test: 95 % von ${a.mmp[1200]} W über 20 min`, src: 'test' }; });
+  rad.filter(a => isFtpTest(a) && effort(a, 1200).ok).forEach(a => { if (a.mmp[1200] && (!ref || a.date > ref.date)) ref = { v: Math.round(a.mmp[1200] * .95), date: a.date, id: a.id, aid: a.id, basis: `FTP-Test: 95 % von ${a.mmp[1200]} W über 20 min`, src: 'test' }; });
   (prof.ftpLog || []).forEach(l => { if (l.date && +l.v && (!ref || l.date > ref.date)) ref = { v: +l.v, date: l.date, basis: l.basis || 'von dir gesetzt', src: 'log', aid: l.aid || null }; });
   if (!ref) ref = { v: +prof.ftp, date: null, basis: 'im Profil eingetragen', src: 'profil' };
   const lim = addD(today, -183), from = ref.date && ref.date > lim ? ref.date : lim;
@@ -1530,43 +1579,50 @@ function eftp(acts, today, prof) {
     if (a.date < from || a.id === ref.id) return;
     [[1200, .95, '95 % der besten 20 min'], [480, .90, '90 % der besten 8 min']].forEach(([w, f, basis]) => {
       const p = +a.mmp[w]; if (!p) return;
-      const e = effort(a, w, lthr);
-      cands.push({ v: Math.round(p * f), p, min: w / 60, basis, date: a.date, id: a.id, file: a.file, ok: e.ok, why: e.why });
+      const e = effort(a, w);
+      cands.push({ v: Math.round(p * f), p, min: w / 60, basis: basis + ', ' + ENVN[envOf(a)], date: a.date, id: a.id, file: a.file, ok: e.ok, why: e.why });
     });
   });
   cands.sort((x, y) => y.v - x.v);
   const conf = cands.find(c => c.ok === true) || null;
   return { ref, conf, cands: cands.slice(0, 5), since: from, testAge: ref.date ? diffDays(ref.date, today) : null, v: conf && conf.v > ref.v ? conf.v : ref.v };
 }
-/* CP und W′ aus den besten 3-, 7- und 12-min-Leistungen im Training (Karsten et al. 2015, Feldmethode aus Trainingsdaten) –
-   nur Abschnitte, die als Maximalversuch bestätigt sind */
-function cpTrain(acts, today, prof) {
-  const from = addD(today, -90), best = {}, unconf = {}, lthr = +((prof || {}).lthr) || 0;
+/* CP und W′ aus den besten 3-, 7- und 12-min-Leistungen (Karsten et al. 2015, Feldmethode) – nur Tests und übernommene Bestwerte,
+   Rolle und draußen getrennt (21.12.2026). Stimmig nur, wenn alle Punkte nah an der Kurve liegen und die CP nicht klar unter der FTP liegt. */
+function cpTrain(acts, today, prof, env) {
+  if (!env) {   /* beide Umgebungen: vollständige zuerst, dann die mit dem jüngsten Wert */
+    const l = ['draussen', 'rolle'].map(x => cpTrain(acts, today, prof, x)), last = c => c.pts ? c.pts.reduce((m, p) => p.date > m ? p.date : m, '') : '';
+    const m = l.slice().sort((x, y) => (x.missing ? x.missing.length : 0) - (y.missing ? y.missing.length : 0) || (last(x) < last(y) ? 1 : -1))[0];
+    return Object.assign({}, m, { all: l });
+  }
+  const from = addD(today, -90), best = {}, ftp = +((prof || {}).ftp) || 0;
   (acts || []).forEach(a => {
-    if (a.date < from || a.sport !== 'rad' || a.unreliable || !a.mmp || (isFtpTest(a) && !a.maxEffort)) return;
+    if (a.date < from || a.sport !== 'rad' || a.unreliable || !a.mmp || envOf(a) !== env) return;
     [180, 420, 720].forEach(t => {
       const v = +a.mmp[t]; if (!v) return;
-      const e = effort(a, t, lthr), tgt = e.ok ? best : unconf;
-      if (!tgt[t] || v > tgt[t].v) tgt[t] = { v, date: a.date, why: e.why, id: a.id };
+      const e = effort(a, t); if (!e.ok) return;
+      if (!best[t] || v > best[t].v) best[t] = { v, date: a.date, why: e.why, id: a.id };
     });
   });
-  if (!best[180] || !best[720]) return { missing: [180, 420, 720].filter(t => !best[t]).map(t => t / 60), unconf: [180, 420, 720].filter(t => !best[t] && unconf[t]).map(t => ({ min: t / 60, w: unconf[t].v, date: unconf[t].date, why: unconf[t].why })) };
+  if (!best[180] || !best[720]) return { env, missing: [180, 420, 720].filter(t => !best[t]).map(t => t / 60), have: [180, 420, 720].filter(t => best[t]).map(t => ({ min: t / 60, w: best[t].v, date: best[t].date, id: best[t].id })) };
   const pts = [180, 420, 720].filter(t => best[t]).map(t => [t, best[t].v]);
   const xs = pts.map(p => 1 / p[0]), ys = pts.map(p => p[1]), mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
   const w = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0), cp = Math.round(my - w * mx);
-  const ok = cp > 50 && w >= 5000 && w <= 45000 && cp < best[720].v;
-  return { cp, wprime: Math.round(w), ok, pts: pts.map(p => ({ min: p[0] / 60, w: p[1], date: best[p[0]].date, why: best[p[0]].why, id: best[p[0]].id })) };
+  const fit = pts.every(p => Math.abs(cp + w / p[0] - p[1]) <= .04 * p[1]);
+  const low = !!ftp && cp < .93 * ftp;
+  const ok = cp > 50 && w >= 5000 && w <= 45000 && cp < best[720].v && fit && !low;
+  return { env, cp, wprime: Math.round(w), ok, low, pts: pts.map(p => ({ min: p[0] / 60, w: p[1], date: best[p[0]].date, why: best[p[0]].why, id: best[p[0]].id })) };
 }
 /* VO2max-Schätzung aus der 5-min-Leistung (Sitko et al. 2022, IJSPP 17:9–15): VO2max = 16,6 + 8,87 × W/kg über 5 min.
-   5-min-Leistung: bestätigter 5-min-Maximalversuch der letzten 90 Tage oder – aus dem CP-Test 3/7/12 min – das CP-Modell
+   5-min-Leistung: übernommener 5-min-Bestwert der letzten 90 Tage oder – aus dem CP-Test 3/7/12 min – das CP-Modell
    (P = CP + W′/300 s; das Modell gilt für 2–15 min). Der höhere Wert zählt, weil beide nur Untergrenzen der echten Leistung sind. */
 function vo2Est(acts, today, prof, cpT) {
   const kg = +(prof || {}).weight || 0; if (!kg) return null;
-  const from = addD(today, -90), lthr = +prof.lthr || 0, c = [];
-  if (cpT && cpT.ok) { const last = cpT.pts.reduce((m, p) => p.date > m.date ? p : m, cpT.pts[0]); c.push({ p5: Math.round(cpT.cp + cpT.wprime / 300), date: last.date, id: last.id, basis: 'CP-Modell aus 3/7/12 min', pts: cpT.pts }); }
+  const from = addD(today, -90), c = [];
+  ((cpT && cpT.all) || []).filter(x => x.ok).forEach(cpT => { const last = cpT.pts.reduce((m, p) => p.date > m.date ? p : m, cpT.pts[0]); c.push({ p5: Math.round(cpT.cp + cpT.wprime / 300), date: last.date, id: last.id, basis: 'CP-Modell aus 3/7/12 min, ' + ENVN[cpT.env], pts: cpT.pts }); });
   (acts || []).forEach(a => {
     if (a.date < from || a.sport !== 'rad' || a.unreliable || !a.mmp || !+a.mmp[300]) return;
-    if (effort(a, 300, lthr).ok === true) c.push({ p5: +a.mmp[300], date: a.date, id: a.id, basis: 'beste 5 min (Maximalversuch)' });
+    if (effort(a, 300).ok === true) c.push({ p5: +a.mmp[300], date: a.date, id: a.id, basis: 'beste 5 min, ' + ENVN[envOf(a)] });
   });
   if (!c.length) return null;
   const b = c.sort((x, y) => y.p5 - x.p5)[0], wkg = b.p5 / kg;
@@ -1695,6 +1751,16 @@ function runPlan(st, today, actsAll, hist, tf) {
     else { ctx.fatigueUntil = addD(today, 2); ctx.tsb = tsb; ctx.fatigueWhy = 'tsb'; }   // ohne Check-in oder mit mäßigem Check-in: vorsichtig
   }
   const season = buildSeason(st2, today, sopt);
+  /* Testwoche ohne Test, wenn eine übernommene Maximalleistung die FTP frisch belegt. Steht der Test schon im gespeicherten Plan der laufenden Woche, bleibt er. */
+  season.forEach(w => {
+    if (w.start <= today) {   /* laufende Woche: Es gilt, was schon im Plan steht – weder kommt ein Test dazu, noch fällt einer weg */
+      const sv = [0, 1, 2, 3, 4, 5, 6].map(i => (st.dayPlan || {})[addD(w.start, i)]).filter(Boolean);
+      if (sv.length) { if (sv.some(d => d.some(x => x.type === 'ftp'))) w.ftpTest = true; else delete w.ftpTest; return; }
+    }
+    if (!w.ftpTest) return;
+    const m = freshMax(actsAll, w.start, st.profile); if (!m) return;
+    delete w.ftpTest; w.testSkip = { date: m.date, p: +m.mmp[1200] };
+  });
   // Auch montags über planCurrentWeek: sonst galt der gespeicherte Tagesplan am Montag nicht, und eine Änderung plante den schon
   // gefahrenen Montag neu (Fehler bis 14.12.2026 b: Pendeln erledigt, danach stand dort ein langer Lauf).
   const todayDone = (actsAll || []).some(a => a && a.date === today && !a.deleted);
@@ -1979,6 +2045,7 @@ function planAll(st, today, acts) {
   r.taper = goalA ? { goal: goalA, factor: best.tf, form: best.f } : null;
   r.eftp = eftp(acts, today, st.profile);
   r.cpTrain = cpTrain(acts, today, st.profile);
+  r.bestOpen = bestOpen(acts, today, st.profile);
   r.vo2 = vo2Est(acts, today, st.profile, r.cpTrain);
   r.goalForms = goalsSorted(st, today).map(g => ({ g, form: formOn(r, g.start) }));
   return r;
@@ -2064,7 +2131,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, freshMax, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2100,7 +2167,7 @@ function parseFit(buf) {
   };
   const read = (def, at) => { const m = {}; for (const f of def.fields) m[f.num] = val(f, at + f.off, def.le); return m; };
   const handle = (g, m) => {
-    if (g === 20) rec.push({ t: m[253], p: m[7], hr: m[3], cad: m[4], d: m[5] != null ? m[5] / 100 : null, v: m[73] != null ? m[73] / 1000 : m[6] != null ? m[6] / 1000 : null, alt: m[78] != null ? m[78] / 5 - 500 : m[2] != null ? m[2] / 5 - 500 : null });
+    if (g === 20) rec.push({ t: m[253], gps: m[0] != null && m[1] != null, p: m[7], hr: m[3], cad: m[4], d: m[5] != null ? m[5] / 100 : null, v: m[73] != null ? m[73] / 1000 : m[6] != null ? m[6] / 1000 : null, alt: m[78] != null ? m[78] / 5 - 500 : m[2] != null ? m[2] / 5 - 500 : null });
     else if (g === 18) ses.push(m);
     else if (g === 19) laps.push(m);
     else if (g === 0 && ftype == null) ftype = m[0];      // file_id.type: 4 = Aktivität, 5 = Workout, 6 = Strecke
@@ -2208,6 +2275,7 @@ function analyze(buf, prof) {
   const logged = (prof.ftpLog || []).filter(l => l && l.date && +l.v && l.date <= out.date).sort((x, y) => x.date < y.date ? -1 : 1).pop();
   const ftp = logged ? +logged.v : (+prof.ftp || 250);
   out.ftpUsed = ftp;
+  if (sport === 'rad') out.indoor = s[6] === 6 || s[6] === 58 || !recs.some(r => r.gps);   // sub_sport 6 = Rolle, 58 = virtuelle Fahrt; ohne Ortsdaten gilt die Fahrt als Rolle
   if (hasP && sport === 'rad') {   // Laufleistung (Watt) ist nicht mit der Rad-FTP vergleichbar – Läufe laufen über die Herzfrequenz
     const pre = [0]; for (const v of P) pre.push(pre[pre.length - 1] + v);
     const avgP = pre[pre.length - 1] / P.length;
@@ -2524,7 +2592,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '20.12.2026 c';
+const APP_VERSION = '21.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -2573,7 +2641,7 @@ function mergeStateFrom(r) {
 /* hat dieser Stand Felder, die neuer sind als im fremden? */
 function stateAhead(r) { if (!r) return true; const all = new Set(stPaths(S).concat(Object.keys(S.ts || {}))); for (const p of all) if (!NOSYNC.has(p) && tsOf(S, p) > tsOf(r, p)) return true; return false; }
 /* Aktivitäten: Messdaten (edited) und eigene Entscheidungen (fe) getrennt – ein erneuter Import löscht keine Markierungen */
-const AFLAGS = ['extra', 'keepPlan', 'planType', 'name', 'ask', 'unreliable', 'maxEffort'];
+const AFLAGS = ['extra', 'keepPlan', 'planType', 'name', 'ask', 'unreliable', 'maxEffort', 'best', 'askBest', 'env'];
 const feOf = a => +a.fe || (AFLAGS.some(k => a[k] != null) ? +a.edited || 0 : 0);
 function mergeAct(l, r) {
   const data = (+r.edited || 0) > (+l.edited || 0) ? r : l, fl = feOf(r) > feOf(l) ? r : l;
@@ -3017,6 +3085,7 @@ function weekBlock(i, o) {
     ${pv ? '' : `<div class="row">${o.next >= 0 ? `<button class="btn sm" data-act="tonext">Kommende Woche ↓</button>` : ''}<button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div>`}</div>
   ${pv ? previewHints(wp) : ''}
   ${pv ? '' : (() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
+  ${pv || axPending().length || !bestPending().length ? '' : `<div class="more"><strong>Neuer Bestwert</strong><p class="small">Übernehmen oder verwerfen? Bis dahin zählt er nicht für FTP, CP und VO2max.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>`}
   ${!pv && w.start <= today && today <= end ? hintBox() + ciCard() : ''}
   <div class="figs">
     <div class="fig1"><div class="num">${H(t.bike)}<span class="small mut"> h Rad</span></div><div class="lbl">Ziel ${H(t.target)} h Rad · dazu ${H(t.run + t.kraft)} h Sonstiges</div>${t.done != null ? `<div class="lbl">davon erledigt ${H(t.done)} h (mit echter Dauer, Rad + Lauf)</div>` : ''}
@@ -3142,12 +3211,18 @@ function openSession(id) {
     ${profSvg(s, 'bigprof')}${body}
     ${s.weekKey ? `<p class="keybox"><strong>★ Schlüsseleinheit der Woche.</strong> ${esc(s.weekKeyWhy)} Wenn die Woche eng wird: diese Einheit zuerst schützen.</p>` : ''}
     ${s.subFrom ? `<p class="keybox small">${s.subFromSport === 'lauf' ? 'Rad statt Lauf – gleiche Belastung wie' : 'Aus der Bibliothek gewählt statt'} „${esc(s.subFrom)}“. <button class="btn sm" data-act="subclr" data-date="${s.date}">Original wiederherstellen</button></p>` : ''}
-    <p><strong>Warum:</strong> ${esc(s.why)}</p>${food}${ref}
+    <p><strong>Warum:</strong> ${esc(s.why)}</p>${wBox(s)}${food}${ref}
     ${s.alt && s.date >= today ? `<p class="keybox"><strong>Vorschlag statt Anhängen:</strong> Mit dem Rad pendeln und ${esc(s.alt.key)} auf dem Heimweg fahren. Der Hinweg (ganz locker) bringt den Umfang, das Weiterfahren entfällt: ${H(s.alt.min)} h statt ${H(s.alt.now)} h an diesem Tag. Nachteil: Intervalle im Straßenverkehr lassen sich schlechter genau fahren als auf der Rolle – bei Dunkelheit, Glätte oder einer Strecke mit vielen Ampeln lieber so lassen. <button class="btn sm" data-act="exset" data-date="${s.date}" data-k="qHeim">Übernehmen</button></p>` : ''}
     ${s.fixedT ? `<div class="row"><button class="btn" data-act="tdel" data-id="${esc(s.termin)}" data-date="${s.date}">Termin entfernen</button></div>` : ''}
     <div class="row">${s.sport === 'rad' && (!s.fixedT || s.lib) ? `<button class="btn pri" data-act="zip1" data-sid="${esc(s.id)}">.zwo herunterladen (.zip)</button>` : ''}${s.sport !== 'event' ? `<button class="btn" data-act="copy" data-sid="${esc(s.id)}">Struktur kopieren</button>` : ''}${s.date >= today && s.sport !== 'event' ? `<button class="btn" data-act="dayadj" data-date="${s.date}">Tag anpassen</button>` : ''}</div>
     ${s.sport === 'rad' && s.date >= today && !s.fixedT ? altList(s) : ''}${s.sport === 'lauf' && s.date >= today && !s.matched && E.easyRunSess(s) ? bikeForRunList(s) : ''}`;
   $('#dlg').classList.add('open');
+}
+/* W′-Verbrauch je Intervall: reine Information, ändert nichts am Plan */
+function wBox(s) {
+  const w = E.wUse(s, S.profile); if (!w) return '';
+  const t = w.sec < 60 ? w.sec + ' s' : fmtD(w.sec / 60);
+  return `<p class="keybox small"><strong>W′-Verbrauch:</strong> rund ${de(w.kJ)} kJ je Intervall (${t}), das sind ${w.pct} % deiner ${de(w.wprime / 1000)} kJ über CP ${w.cp} W.${w.pct > 100 ? ' <strong>Mehr als deine Reserve</strong> – nach deinen Werten nicht zu Ende zu fahren. Prüfe CP und W′ oder fahre etwas niedriger.' : ''} <span class="mut">Nur zur Einordnung, ohne die Erholung in den Pausen gerechnet; die ist individuell sehr verschieden.</span></p>`;
 }
 /* ---------- Erledigt ---------- */
 /* Laufschritt: Puls fett als Vorgabe, Tempo klein als Richtwert im Flachen */
@@ -3245,7 +3320,8 @@ function axPending() { return ACTS.filter(a => a.ask).sort((a, b) => (+a.start |
 function askNext(force) {
   if (!PLAN || !S.setupDone || PEND || $('#dlg').classList.contains('open')) return;
   if (!force && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-  const a = axPending().find(x => force || !axLater.has(x.id)); if (!a) return;
+  const a = axPending().find(x => force || !axLater.has(x.id));
+  if (!a) { const b = bestPending().find(x => force || !axLater.has('b' + x.id)); if (b) bestDialog(b); return; }
   if (a.ask === 'plan') axImpactDialog(a); else axDialog(a);
 }
 function axHead(a) { return `${E.DOW[(E.pD(a.date).getDay() + 6) % 7]}, ${dfmt(a.date)} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.dist ? ' · ' + (a.dist / 1000).toFixed(1).replace('.', ',') + ' km' : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.np ? ' · NP ' + a.np + ' W' : ''}`; }
@@ -3305,6 +3381,49 @@ function axImpactDialog(a, r) {
   $('#dlg').classList.add('open'); AXOPEN = a.id;
 }
 function fmtD(m) { return m < 1 ? Math.round(m * 60) + ' s' : (Math.round(m * 10) / 10).toString().replace('.', ',') + ' min'; }
+/* ---------- Neuer Bestwert (21.12.2026, Ollis Idee) ----------
+   Nach dem Hochladen fragt die App bei einem neuen Bestwert über 3 bis 20 min: übernehmen oder verwerfen. Nur übernommene Werte und Tests
+   zählen für FTP-Vorschlag, CP, W′ und VO2max. Gespeichert je Aktivität in best {Sekunden: 1|0}. */
+const BMIN = w => (w / 60) + ' min';
+function bestMark(a) { if (a && a.date && S.setupDone && a.date >= E.addD(today, -2) && a.date <= today && E.bestCands(a, ACTS, S.profile).length) a.askBest = 1; }
+function bestPending() { return ACTS.filter(a => a.askBest && !a.ask && a.date >= E.addD(today, -14) && E.bestCands(a, ACTS, S.profile).length).sort((a, b) => (+a.start || 0) - (+b.start || 0)); }
+/* Welche kommende Testwoche würde wegen dieser 20 min entfallen? Laufende Woche bleibt immer. */
+function testOff(a) {
+  if (!PLAN || !a.mmp || !a.mmp[1200]) return null;
+  const x = Object.assign({}, a, { best: Object.assign({}, a.best, { 1200: 1 }) });
+  const w = PLAN.weeks.find(wp => wp.week.start > today && wp.week.ftpTest && E.freshMax([x], wp.week.start, S.profile)); return w ? w.week.start : null;
+}
+function bestDialog(a) {
+  const c = E.bestCands(a, ACTS, S.profile); if (!c.length) return;
+  const one = c.length === 1, off = c.some(x => x.w === 1200) ? testOff(a) : null;
+  const old = x => x.prev ? `bisher ${x.prev.p} W (${dfmt(x.prev.date)})` : 'bisher keiner übernommen';
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-rad">Neuer Bestwert</span><button class="btn sm" data-act="axlater">Später</button></div>
+    <h2 id="dlgT">${one ? `Neuer Bestwert: ${c[0].p} W über ${BMIN(c[0].w)}` : `${c.length} neue Bestwerte`}</h2>
+    <div class="mut">${esc(actName(a))} · ${axHead(a)}</div>
+    ${one ? `<p>${old(c[0])}${c[0].hr ? ` · Puls bis ${c[0].hr} bpm` : ''} · ${E.ENVN[c[0].env]}, letzte 90 Tage</p>`
+      : c.map(x => `<label class="chk"><input type="checkbox" data-bst="${x.w}" checked><span><strong>${BMIN(x.w)}: ${x.p} W</strong> <span class="small mut">${old(x)}${x.hr ? ` · Puls bis ${x.hr}` : ''}</span></span></label>`).join('') + `<p class="small mut">${E.ENVN[c[0].env]}, letzte 90 Tage</p>`}
+    <p class="small">Übernimm nur, was du über diese Dauer <strong>wirklich voll</strong> gefahren bist. Übernommene Werte zählen für FTP-Vorschlag, CP, W′ und VO2max.${off ? ` Mit den 20 min entfällt der FTP-Test in der Woche ab ${dfmt(off)}.` : ''}</p>
+    <div class="row"><button class="btn pri" data-act="bestok" data-id="${esc(a.id)}">Übernehmen</button><button class="btn" data-act="bestno" data-id="${esc(a.id)}">Verwerfen</button></div>
+    <p class="small mut">Unplausibel hoch? Dann in der Aktivität „Leistungswerte unzuverlässig“ ankreuzen. Ändern kannst du die Auswahl dort jederzeit.</p>`;
+  $('#dlg').classList.add('open'); AXOPEN = 'b' + a.id;
+}
+async function bestSet(a, sel) {
+  a.best = Object.assign({}, a.best, sel); delete a.askBest;
+  await storeAct(a, true); replan(); closeDlg(); route(true);
+  if (Object.values(sel).some(v => v)) bestResult(a); else { toast('Verworfen – zählt nicht als Bestwert'); setTimeout(askNext, 400); }
+}
+/* Was folgt daraus? FTP und CP ändern sich nur auf Knopfdruck. */
+function bestResult(a) {
+  const e = PLAN && PLAN.eftp, ftp = +S.profile.ftp, f = e && e.conf && e.conf.id === a.id && e.conf.v > ftp * 1.03 ? e.conf : null;
+  const c = PLAN && PLAN.cpTrain && (PLAN.cpTrain.all || []).find(x => x.ok && x.pts.some(p => p.id === a.id) && !(+S.profile.cp === x.cp && +S.profile.wprime === x.wprime));
+  if (!f && !c) { toast('Bestwert übernommen'); setTimeout(askNext, 400); return; }
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-rad">Bestwert übernommen</span><button class="btn sm" data-act="close">Schließen</button></div>
+    <h2 id="dlgT">Leistungswerte anpassen?</h2>
+    ${f ? `<p><strong>FTP: ${f.v} W</strong> statt ${ftp} W (${esc(f.basis)}). Alle Wattvorgaben und die Belastungsrechnung richten sich danach.</p><div class="row"><button class="btn pri" data-act="ftpok" data-v="${f.v}" data-aid="${esc(f.id)}" data-basis="${esc(f.basis + ', ' + f.date)}">FTP auf ${f.v} W setzen</button></div>` : ''}
+    ${c ? `<p><strong>CP: ${c.cp} W · W′: ${de(c.wprime / 1000)} kJ</strong> (${E.ENVN[c.env]})${+S.profile.cp ? ` statt ${S.profile.cp} W · ${de(S.profile.wprime / 1000)} kJ` : ''}. Dient der Einordnung, der Plan ändert sich dadurch nicht.</p><div class="row"><button class="btn${f ? '' : ' pri'}" data-act="cpsave" data-v="${c.cp}" data-w="${c.wprime}" data-env="${c.env}">CP und W′ speichern</button></div>` : ''}
+    <p class="small mut">Beides findest du auch später unter Coach &amp; Analyse → Leistungswerte.</p>`;
+  $('#dlg').classList.add('open');
+}
 function closeDlg() { $('#dlg').classList.remove('open'); if (AXOPEN) { axLater.add(AXOPEN); AXOPEN = null; } if (PEND) pendRevert(); }
 /* ---------- Rückfrage, bevor eine Einstellung den Plan ändert ----------
    Jede Einstellung wird zuerst nur probeweise eingeplant. Bleibt der Plan gleich (z. B. Gewicht, Ruhepuls), wird sie still gespeichert.
@@ -3418,6 +3537,7 @@ function planRulesHtml() {
     <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Kostet ein festgelegter langer Lauf eine Schlüsseleinheit oder die lange Ausfahrt, steht das in den Hinweisen – mit einem empfohlenen Tag; geändert wird nichts ohne dich. Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
+    <li><strong>Bestwerte und Tests:</strong> Bringt eine neue Fahrt über 3 bis 20 min den höchsten Wert der letzten 90 Tage, fragt die App: übernehmen oder verwerfen. Nur übernommene Werte und Tests zählen für FTP-Vorschlag, CP, W′ und VO2max; Rolle und draußen werden getrennt ausgewertet. FTP und CP ändern sich nur auf Knopfdruck. Der FTP-Test entfällt, wenn 20 min aus den vier Wochen davor die FTP schon belegen (Trainerpraxis). <span class="mut">${q(R.best)} ${q(R.drin)} ${q(R.wstr)}</span></li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
   </ol>`;
 }
@@ -3605,7 +3725,7 @@ function viewSetup() {
 }
 function viewPerf() {
   const e = PLAN && PLAN.eftp;
-  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Ändert eine Angabe den Plan, fragt die App vorher nach.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Eine bestätigte Maximalleistung deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
+  return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Ändert eine Angabe den Plan, fragt die App vorher nach.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Ein übernommener Bestwert deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
   ${fProfile()}${testsSection()}</div>`;
 }
 /* ---------- Einstellungen: alles, was man selten braucht ---------- */
@@ -3757,6 +3877,7 @@ async function icuPull(days, refetch) {
       { const tp = E.paceSec(S.profile.runThreshold);   // Läufe: Steigungs-Tempo und Bewegungszeit von intervals.icu – dann ist die Belastung dieselbe
         if (a.sport === 'lauf' && x.gap > 0 && x.moving_time > 0 && tp) { const IF = x.gap / (1000 / tp); Object.assign(a, { tss: Math.round(x.moving_time / 3600 * IF * IF * 100), tssSrc: 'Tempo (GAP)', gap: Math.round(1000 / x.gap), moving: x.moving_time }); } }
       if (x.type === 'WeightTraining') a.sport = 'kraft';
+      if (a.sport === 'rad' && (x.type === 'VirtualRide' || x.trainer === true)) a.indoor = true;
       if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
         const prev = ACTS.find(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120);
         if (prev) { AFLAGS.forEach(k => { if (prev[k] != null && a[k] == null) a[k] = prev[k]; }); if (prev.fe) a.fe = prev.fe; if (prev.id !== a.id) removeAct(prev.id); }
@@ -3764,6 +3885,7 @@ async function icuPull(days, refetch) {
       const man = ACTS.filter(m => m.manual && m.date === a.date && m.sport === a.sport).sort((p, q) => Math.abs(p.dur - a.dur) - Math.abs(q.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); }
       else if (!refetch) axMark(a);
+      if (!refetch) bestMark(a);
       await storeAct(a); seen.add(x.id); ok++;
     } catch (e) { seen.add(x.id); bad.push((x.name || x.id) + ' – ' + ((e && e.message) || 'nicht lesbar')); }   // nicht bei jedem Abgleich erneut versuchen
   }
@@ -3892,28 +4014,36 @@ function ftpCard() {
   const e = PLAN && PLAN.eftp; if (!e) return '';
   const ftp = +S.profile.ftp, r = e.ref, c = e.conf, up = c && c.v > ftp * 1.03;
   const wk = e.testAge != null ? Math.round(e.testAge / 7) : null;
-  const line = x => `<li>${actLink(x.id, x.date)}: ${x.min} min ${x.p} W → ${x.v} W – <span class="${x.ok ? '' : 'mut'}">${x.ok ? '✓' : '✗'} ${esc(x.why)}</span></li>`;
   return `<div class="pv"><b>FTP</b><span><strong>${r.v} W</strong> · ${esc(r.basis)}${r.date ? ', ' + actLink(r.aid, r.date) : ''}${wk != null && wk >= 8 ? ` <span class="mut">(${wk} Wochen alt)</span>` : ''}</span></div>
-    ${up ? `<p class="small">Bestätigter Maximalversuch: <strong>${c.v} W</strong> (${esc(c.basis)}, ${actLink(c.id, c.date)}) <button class="btn sm pri" data-act="ftpok" data-v="${c.v}" data-aid="${esc(c.id || '')}" data-basis="${esc(c.basis + ', ' + c.date)}">FTP auf ${c.v} W setzen</button></p>` : ''}
-    ${e.cands.length ? `<details><summary class="small mut">Geprüfte Abschnitte seit ${dfmt(e.since)}</summary><ul class="refs small">${e.cands.map(line).join('')}</ul></details>` : ''}`;
+    ${up ? `<p class="small">Übernommener Bestwert: <strong>${c.v} W</strong> (${esc(c.basis)}, ${actLink(c.id, c.date)}) <button class="btn sm pri" data-act="ftpok" data-v="${c.v}" data-aid="${esc(c.id || '')}" data-basis="${esc(c.basis + ', ' + c.date)}">FTP auf ${c.v} W setzen</button></p>` : ''}`;
 }
 function cpCard() {
-  const c = PLAN && PLAN.cpTrain; if (!c) return '';
-  if (c.missing) return `<div class="pv"><b>CP</b><span class="mut">fehlt noch: Maximalversuch über ${c.missing.map(m => m + ' min').join(', ')} (CP-Test 3/7/12 min)</span></div>`;
-  const saved = +S.profile.cp === c.cp && +S.profile.wprime === c.wprime;
-  return `<div class="pv"><b>CP</b><span><strong>${c.cp} W · W′ ${de(c.wprime / 1000)} kJ</strong> · aus ${c.pts.map(p => `${p.min} min ${p.w} W (${actLink(p.id, p.date)})`).join(', ')}${c.ok ? '' : ' <span class="mut">– keine stimmige Kurve, nicht jede Dauer war maximal</span>'}</span></div>
-    ${c.ok && !saved ? `<div class="row"><button class="btn sm pri" data-act="cpsave" data-v="${c.cp}" data-w="${c.wprime}">Als CP und W′ speichern</button></div>` : ''}`;
+  const l = PLAN && PLAN.cpTrain && PLAN.cpTrain.all; if (!l) return '';
+  const one = c => {
+    const n = E.ENVN[c.env], pt = p => `${p.min} min ${p.w} W (${actLink(p.id, p.date)})`;
+    if (c.missing) return c.have.length ? `<div class="pv"><b>CP</b><span>${n}: <span class="mut">es fehlt noch ein Bestwert über ${c.missing.filter(m => m !== 7).map(m => m + ' min').join(' und ')}. Vorhanden: ${c.have.map(pt).join(', ')}</span></span></div>` : '';
+    const saved = +S.profile.cp === c.cp && +S.profile.wprime === c.wprime;
+    return `<div class="pv"><b>CP</b><span>${n}: <strong>${c.cp} W · W′ ${de(c.wprime / 1000)} kJ</strong> · aus ${c.pts.map(pt).join(', ')}${c.ok ? '' : ` <span class="mut">– ${c.low ? 'liegt deutlich unter deiner FTP; vermutlich war nicht jeder Wert maximal' : 'keine stimmige Kurve, nicht jede Dauer war maximal'}</span>`}</span></div>
+    ${c.ok && !saved ? `<div class="row"><button class="btn sm pri" data-act="cpsave" data-v="${c.cp}" data-w="${c.wprime}" data-env="${c.env}">CP und W′ (${n}) speichern</button></div>` : ''}`;
+  };
+  return l.map(one).join('') || '<div class="pv"><b>CP</b><span class="mut">fehlt noch: Bestwerte über 3 und 12 min (am besten auch 7 min), z. B. aus dem CP-Test</span></div>';
+}
+/* Noch nicht entschiedene Bestwerte der letzten 90 Tage */
+function bestCard() {
+  const l = (PLAN && PLAN.bestOpen) || []; if (!l.length) return '';
+  return `<details${l.length <= 3 ? ' open' : ''}><summary>Offene Bestwerte (${l.length})</summary><p class="small mut">Höchste Werte der letzten 90 Tage. Übernimm nur, was du über die Dauer wirklich voll gefahren bist.</p>
+    ${l.map(x => `<div class="moreit"><p><strong>${BMIN(x.w)}: ${x.p} W</strong> · ${E.ENVN[x.env]} · ${actLink(x.id, x.date)}${x.hr ? ` <span class="mut small">· Puls bis ${x.hr}</span>` : ''}</p><div class="row"><button class="btn sm pri" data-act="bst" data-id="${esc(x.id)}" data-w="${x.w}" data-v="1">Übernehmen</button><button class="btn sm" data-act="bst" data-id="${esc(x.id)}" data-w="${x.w}" data-v="0">Verwerfen</button></div></div>`).join('')}</details>`;
 }
 function vo2Card() {
   const v = PLAN && PLAN.vo2, P = S.profile, st = +P.vo2start;
   const start = st ? `${de(st, 0)} ml/kg/min Startwert${P.vo2startDate ? ' (' + dfmt(P.vo2startDate) + ')' : ''}` : '';
-  if (!v) return `<div class="pv"><b>VO2max</b><span>${st ? `<strong>${start}</strong> · ` : ''}<span class="mut">Schätzung, sobald eine Fahrt passende Intervalle enthält (3–12 min voll, z. B. CP-Test)${st ? '' : ' – bekannten Wert unter <a href="#einstellungen">Einstellungen → Startwerte</a> eintragen'}</span></span></div>`;
+  if (!v) return `<div class="pv"><b>VO2max</b><span>${st ? `<strong>${start}</strong> · ` : ''}<span class="mut">Schätzung, sobald ein Bestwert über 5 min oder eine CP aus 3 und 12 min übernommen ist${st ? '' : ' – bekannten Wert unter <a href="#einstellungen">Einstellungen → Startwerte</a> eintragen'}</span></span></div>`;
   return `<div class="pv"><b>VO2max</b><span><strong>≈ ${de(v.v, 0)} ml/kg/min</strong> · aus ${v.p5} W über 5 min (${de(v.wkg, 2)} W/kg bei ${de(v.kg, 0)} kg, ${esc(v.basis)}, ${actLink(v.id, v.date)})${st ? ` · <span class="mut">${start}</span>` : ''}</span></div>
     <details><summary class="small mut">Wie genau?</summary><p class="small">${esc(E.REF.vo2)}</p></details>`;
 }
 function testsSection() {
   const P = S.profile, row = (n, v) => v || v === 0 ? `<div><span>${n}</span><b>${esc(v)}</b></div>` : '';
-  const rows = [row('FTP', P.ftp + ' W'), row('Critical Power', P.cp ? P.cp + ' W' : ''), row('W′', P.wprime ? de(P.wprime / 1000) + ' kJ' : ''), row('MAP', P.map ? P.map + ' W' : ''), row('Durability (20 min, Abfall)', P.durDrop != null ? '−' + de(P.durDrop) + ' %' : ''), row('Laufschwelle', P.runThreshold + ' /km'), row('Critical Speed', P.cs ? P.cs + ' /km' : ''), row('VO2max (Schätzung)', PLAN && PLAN.vo2 ? '≈ ' + Math.round(PLAN.vo2.v) + ' ml/kg/min (Rad, 5 min)' : P.vo2est ? P.vo2est + ' ml/kg/min' : +P.vo2start ? P.vo2start + ' ml/kg/min (Startwert)' : '')].join('');
+  const rows = [row('FTP', P.ftp + ' W'), row('Critical Power', P.cp ? P.cp + ' W' + (P.cpEnv ? ' (' + E.ENVN[P.cpEnv] + ')' : '') : ''), row('W′', P.wprime ? de(P.wprime / 1000) + ' kJ' : ''), row('MAP', P.map ? P.map + ' W' : ''), row('Durability (20 min, Abfall)', P.durDrop != null ? '−' + de(P.durDrop) + ' %' : ''), row('Laufschwelle', P.runThreshold + ' /km'), row('Critical Speed', P.cs ? P.cs + ' /km' : ''), row('VO2max (Schätzung)', PLAN && PLAN.vo2 ? '≈ ' + Math.round(PLAN.vo2.v) + ' ml/kg/min (Rad, 5 min)' : P.vo2est ? P.vo2est + ' ml/kg/min' : +P.vo2start ? P.vo2start + ' ml/kg/min (Startwert)' : '')].join('');
   const log = (P.testLog || []).slice(-8).reverse();
   return `<section><h2>Testergebnisse</h2><p class="note">Tests findest du in der <a href="#bibliothek">Bibliothek</a> unter „Leistungstests“ – dort auswerten und Ergebnisse übernehmen.</p>
   <div class="steplist kv">${rows}</div>
@@ -4009,7 +4139,7 @@ async function importFit(files) {
       const buf = await window.FIT.unpack(await f.arrayBuffer());
       const a = window.FIT.analyze(buf, fitProf());
       a.file = f.name.slice(0, 80);
-      const prev = ACTS.find(x => x.id === a.id); if (prev && prev.unreliable) a.unreliable = true; if (prev && prev.maxEffort) a.maxEffort = true;
+      const prev = ACTS.find(x => x.id === a.id); if (prev) ['unreliable', 'maxEffort', 'best', 'askBest', 'env'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; }); else bestMark(a);
       const man = ACTS.filter(x => x.manual && x.date === a.date && x.sport === a.sport).sort((x, y) => Math.abs(x.dur - a.dur) - Math.abs(y.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); repl++; }
       else if (prev) ['extra', 'keepPlan', 'name', 'ask', 'planType'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; });   // dieselbe Datei erneut: Entscheidung behalten
@@ -4043,7 +4173,7 @@ function viewProgress() {
   </div>
   <div class="card upl"><label class="btn pri" for="fitIn">Abgeschlossenes Workout hochladen</label><input id="fitIn" type="file" accept=".fit,.FIT,.gz,.GZ,application/octet-stream,application/gzip" multiple>
     <div class="small mut">FIT-Datei (.fit, auch gepackt .fit.gz), mehrere auf einmal möglich.<br>Synchronisation: ${sync}</div></div>
-  <div class="card ftpc"><h3 style="font-size:20px;margin:0 0 6px">Leistungswerte</h3>${ftpCard()}${cpCard()}${vo2Card()}</div>
+  <div class="card ftpc"><h3 style="font-size:20px;margin:0 0 6px">Leistungswerte</h3>${ftpCard()}${cpCard()}${vo2Card()}${bestCard()}</div>
   <h2 style="font-size:28px;margin:22px 0 4px">Fitness, Ermüdung, Form</h2>
   <p class="mut small">Durchgezogen: aus deinen Aktivitäten. Gestrichelt: Prognose aus dem Plan.</p>
   <div class="pfig"><svg id="fsvg" role="img" aria-label="Verlauf von Fitness, Ermüdung und Form"></svg></div>
@@ -4083,7 +4213,7 @@ function drawFit() {
 function openAct(id) {
   const a = ACTS.find(x => x.id === id); if (!a) return;
   const ftp = +S.profile.ftp;
-  const mm = a.mmp ? Object.entries(a.mmp).map(([k, v]) => { const h = a.mmpHR && a.mmpHR[k]; return `<div><b>${+k < 60 ? k + ' s' : +k / 60 + ' min'}</b><span>${v} W</span><span class="mut">${Math.round(v / ftp * 100)} % FTP${h ? ` · Puls Ø ${h.avg}, am Ende ${h.end}` : ''}</span></div>`; }).join('') : '';
+  const mm = a.mmp ? Object.entries(a.mmp).map(([k, v]) => { const h = a.mmpHR && a.mmpHR[k]; return `<div><b>${+k < 60 ? k + ' s' : +k / 60 + ' min'}</b><span>${v} W <span class="mut small">· ${Math.round(v / ftp * 100)} % FTP${h ? ` · Puls Ø ${h.avg}, am Ende ${h.end}` : ''}</span></span>${a.sport === 'rad' && E.BESTW[k] ? `<label class="chk bz"><input type="checkbox" data-bw="${k}" data-id="${esc(a.id)}" ${E.effort(a, +k).ok ? 'checked' : ''}>zählt</label>` : '<span></span>'}</div>`; }).join('') : '';
   const prof = a.profile ? (() => { const mx = Math.max(...a.profile, ftp * 1.3); return `<svg class="bigprof" viewBox="0 0 ${a.profile.length} 100" preserveAspectRatio="none" aria-hidden="true">${a.profile.map((v, i) => `<rect x="${i}" y="${(100 - v / mx * 100).toFixed(1)}" width="1" height="${(v / mx * 100).toFixed(1)}" fill="${v < .75 * ftp ? 'var(--base)' : v <= ftp ? '#d9b23a' : 'var(--peak)'}"/>`).join('')}<line x1="0" x2="${a.profile.length}" y1="${100 - ftp / mx * 100}" y2="${100 - ftp / mx * 100}" stroke="var(--ink)" stroke-dasharray="2 2" stroke-width=".5" vector-effect="non-scaling-stroke"/></svg>`; })() : '';
   const dec = a.decoupling != null ? `<p><strong>Entkopplung Leistung/Puls:</strong> ${a.decoupling} % ${a.decWin ? `(Hauptteil ${H(a.decWin.main)} h, ohne ${a.decWin.wu} min Einrollen${a.decWin.cd ? ' und ' + a.decWin.cd + ' min Ausrollen' : ''}${a.decWin.src === 'std' ? ' – Standardwerte, keine geplante Einheit gefunden' : ''}; zweite Hälfte gegen erste)` : '(ältere Berechnung über die ganze Fahrt, Einrollen eingerechnet – zum Neuberechnen die Datei erneut hochladen)'}. ${a.decoupling < 5 ? 'Unter 5 %: aerob stabil.' : 'Über 5 %: der Puls lief der Leistung davon – Ermüdung, Hitze, Flüssigkeit oder noch fehlende Grundlage.'} <span class="mut small">(5 % ist ein Praxiswert, keine harte Grenze.)</span></p>` : '';
   const tid = a.tid ? `<p><strong>Intensitätsverteilung:</strong> ${a.tid[0]} % unter 75 % FTP · ${a.tid[1]} % 75–100 % · ${a.tid[2]} % über FTP</p>` : '';
@@ -4096,10 +4226,10 @@ function openAct(id) {
     <h2 id="dlgT">${a.name ? esc(a.name) + ' · ' : ''}${dfmt(a.date)} · ${H(a.dur / 60)} h</h2>
     <div class="mut">${a.dist ? (a.dist / 1000).toFixed(1).replace('.', ',') + ' km · ' : ''}${a.tss} TSS (${esc(a.tssSrc || '')})${a.np ? ' · Ø ' + a.avgP + ' W · NP ' + a.np + ' W · IF ' + a.IF.toFixed(2) : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.pace ? ' · ' + E.fmtPace(a.pace) + ' /km' : ''}</div>
     ${prof}${plan}${dec}${tid}
-    ${mm ? `<h3 style="font-size:22px;margin:12px 0 4px">Bestwerte dieser Fahrt</h3><div class="steplist">${mm}</div>` : ''}
+    ${mm ? `<h3 style="font-size:22px;margin:12px 0 4px">Bestwerte dieser Fahrt</h3><p class="small mut">„Zählt“: über diese Dauer voll gefahren – geht in FTP-Vorschlag, CP, W′ und VO2max ein.</p><div class="steplist">${mm}</div>` : ''}
     ${a.efforts ? (a.efforts.length ? `<h3 style="font-size:22px;margin:12px 0 4px">Harte Abschnitte</h3><p class="small mut">Mindestens 2 min mit ≥ 88 % FTP. Stramm gefahren laut Puls ab ${S.profile.lthr ? Math.round(.94 * S.profile.lthr) : '–'} bpm.</p><div class="steplist">${a.efforts.map(e => { const st = S.profile.lthr && e.hrPeak >= .94 * S.profile.lthr; return `<div><b>ab ${H(e.at / 60)} h</b><span>${Math.floor(e.dur / 60)}:${String(e.dur % 60).padStart(2, '0')} min · ${e.p} W (${Math.round(e.p / ftp * 100)} %)</span><span class="${st ? '' : 'mut'}">Puls Ø ${e.hrAvg || '–'}, max ${e.hrPeak || '–'}${st ? ' · stramm' : ''}</span></div>`; }).join('')}</div>` : '<p class="small mut">Keine harten Abschnitte (≥ 2 min über 88 % FTP).</p>') : ''}
     ${a.np || a.mmp ? `<label class="chk"><input type="checkbox" data-unrel="${esc(a.id)}" ${a.unreliable ? 'checked' : ''}>Leistungswerte unzuverlässig (z. B. Messgerät misst zu niedrig) – nicht für FTP und CP nutzen</label>
-      <label class="chk"><input type="checkbox" data-maxeff="${esc(a.id)}" ${a.maxEffort ? 'checked' : ''}>Ich bin hier voll gefahren (Maximalversuch) – Bestwerte für FTP und CP werten, auch wenn der Puls es nicht zeigt</label>` : ''}
+      ${a.sport === 'rad' ? `<label class="inl">Gefahren <select data-env="${esc(a.id)}">${['draussen', 'rolle'].map(k => `<option value="${k}"${E.envOf(a) === k ? ' selected' : ''}>${E.ENVN[k]}</option>`).join('')}</select></label>` : ''}` : ''}
     <div class="row"><button class="btn" data-act="delact" data-id="${esc(a.id)}">Aktivität löschen</button></div>`;
   $('#dlg').classList.add('open');
 }
@@ -4227,7 +4357,7 @@ function hints() {
   if (wp) wp.notes.filter(n => /nicht gefahren|vor einem Schlüsseltag/.test(n)).forEach(n => out.push({ hi: true, t: n }));
   [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.pinWarn) out.push({ hi: true, t: (i ? 'Nächste Woche: ' : '') + x.pinWarn }); });
   [wp, PLAN.weeks[curWeekIndex() + 1]].forEach((x, i) => { if (x && x.more && x.more.items.some(it => it.kind !== 'info')) out.push(x.more.items.some(it => it.must) ? { hi: true, t: `${i ? 'Nächste' : 'Diese'} Woche MUSS mehr Zeit her: die lange Ausfahrt fehlt die zweite Woche in Folge – Details im Kasten unter der Wochenbegründung.` } : { hi: false, t: `${i ? 'Nächste' : 'Diese'} Woche wäre mehr Zeit sinnvoll – die konkreten Vorschläge stehen im Kasten unter der Wochenbegründung.` }); });
-  if (PLAN.eftp && PLAN.eftp.conf && PLAN.eftp.conf.v > +S.profile.ftp * 1.03) out.push({ hi: false, t: `Eine bestätigte Maximalleistung deutet auf eine FTP von ${PLAN.eftp.conf.v} W hin (eingestellt: ${S.profile.ftp} W). Prüfen unter Coach & Analyse.` });
+  if (PLAN.eftp && PLAN.eftp.conf && PLAN.eftp.conf.v > +S.profile.ftp * 1.03) out.push({ hi: false, t: `Ein übernommener Bestwert deutet auf eine FTP von ${PLAN.eftp.conf.v} W hin (eingestellt: ${S.profile.ftp} W). Prüfen unter Coach & Analyse.` });
   const last = ACTS.map(a => a.date).sort().pop();
   if (last && E.diffDays(last, today) >= 7) out.push({ hi: false, t: `Seit ${E.diffDays(last, today)} Tagen keine Aktivität hochgeladen – ohne FIT-Dateien rechnet die App mit dem Plan statt mit dem, was du gefahren bist.` });
   if (ACTS.length && !(SA && STORE && ['gdrive', 'folder'].includes(STORE.kind())) && (!S.lastBackup || E.diffDays(S.lastBackup, today) > 30)) out.push({ hi: false, t: `${S.lastBackup ? 'Deine letzte Datensicherung ist über 30 Tage alt' : 'Du hast noch keine Datensicherung'} – unter Einstellungen eine Sicherungsdatei herunterladen.` });
@@ -4342,7 +4472,7 @@ function evalCalc(id) {
 function evalApply(b) {
   const k = b.dataset.k, val = b.dataset.v, P = S.profile;
   if (k === 'ftp') { P.ftpLog = (P.ftpLog || []).concat([{ date: today, v: +val, basis: b.dataset.t }]); P.ftp = +val; }
-  else if (k === 'cp') { P.cp = +val; P.wprime = +b.dataset.w; }
+  else if (k === 'cp') { P.cp = +val; P.wprime = +b.dataset.w; P.cpEnv = ''; }
   else if (k === 'runThreshold' || k === 'cs') P[k] = val;
   else P[k] = +val;
   P.testLog = (P.testLog || []).concat([{ date: today, test: b.dataset.t, k, v: val }]).slice(-30);
@@ -4494,7 +4624,7 @@ function actsInfo(days) {
   const list = ACTS.map(a => E.normAct(a, S)).filter(a => a.date >= from).sort((a, b) => a.start - b.start);
   const best = m => m ? { '1min': m[60], '3min': m[180], '5min': m[300], '8min': m[480], '12min': m[720], '20min': m[1200], '60min': m[3600] } : undefined;
   return { anzahl: list.length, insgesamtHochgeladen: ACTS.length, aeltesteAktivitaet: ACTS.map(a => a.date).sort()[0] || null,
-    aktivitaeten: list.map(a => ({ datum: a.date, name: a.name || undefined, datei: a.file || undefined, zusaetzlich: a.extra || undefined, planIgnoriert: a.keepPlan || undefined, sport: a.sport, min: Math.round(a.dur / 60), km: a.dist ? Math.round(a.dist / 100) / 10 : undefined, tss: a.tss, tssQuelle: a.tssSrc, NP: a.np || undefined, IF: a.IF ? +a.IF.toFixed(2) : undefined, hfSchnitt: a.avgHR || undefined, hfMax: a.maxHR || undefined, bestleistungenWatt: a.sport === 'rad' ? best(a.mmp) : undefined, maximalversuch8und20min: a.sport === 'rad' && a.mmp ? { '8min': E.effort(a, 480, +S.profile.lthr).why, '20min': E.effort(a, 1200, +S.profile.lthr).why } : undefined, vollGefahrenMarkiert: a.maxEffort || undefined, hardeAbschnitte: a.efforts && a.efforts.length ? a.efforts.map(e => ({ abMin: Math.round(e.at / 60), min: Math.round(e.dur / 6) / 10, watt: e.p, pulsSchnitt: e.hrAvg, pulsMax: e.hrPeak })) : undefined, entkopplung: a.decoupling, zeitInZonen: a.tid ? { unter75: a.tid[0], von75bis100: a.tid[1], ueber100: a.tid[2] } : undefined, moeglicherTest: /ftp|test/i.test(a.file || '') || (a.plan && a.plan.type === 'ftp') || undefined, geplant: a.plan ? a.plan.title + ' (' + a.plan.min + ' min, ' + a.plan.tss + ' TSS)' : a.extra ? 'zusätzlich' + (a.keepPlan ? ' (Plan bewusst nicht angepasst)' : '') : 'ungeplant', bewertung: a.plan ? verdict(a) : undefined, unzuverlaessig: a.unreliable || undefined })) };
+    aktivitaeten: list.map(a => ({ datum: a.date, name: a.name || undefined, datei: a.file || undefined, zusaetzlich: a.extra || undefined, planIgnoriert: a.keepPlan || undefined, sport: a.sport, min: Math.round(a.dur / 60), km: a.dist ? Math.round(a.dist / 100) / 10 : undefined, tss: a.tss, tssQuelle: a.tssSrc, NP: a.np || undefined, IF: a.IF ? +a.IF.toFixed(2) : undefined, hfSchnitt: a.avgHR || undefined, hfMax: a.maxHR || undefined, bestleistungenWatt: a.sport === 'rad' ? best(a.mmp) : undefined, maximalversuch8und20min: a.sport === 'rad' && a.mmp ? { '8min': E.effort(a, 480).why, '20min': E.effort(a, 1200).why } : undefined, vollGefahrenMarkiert: a.maxEffort || undefined, umgebung: a.sport === 'rad' ? E.ENVN[E.envOf(a)] : undefined, hardeAbschnitte: a.efforts && a.efforts.length ? a.efforts.map(e => ({ abMin: Math.round(e.at / 60), min: Math.round(e.dur / 6) / 10, watt: e.p, pulsSchnitt: e.hrAvg, pulsMax: e.hrPeak })) : undefined, entkopplung: a.decoupling, zeitInZonen: a.tid ? { unter75: a.tid[0], von75bis100: a.tid[1], ueber100: a.tid[2] } : undefined, moeglicherTest: /ftp|test/i.test(a.file || '') || (a.plan && a.plan.type === 'ftp') || undefined, geplant: a.plan ? a.plan.title + ' (' + a.plan.min + ' min, ' + a.plan.tss + ' TSS)' : a.extra ? 'zusätzlich' + (a.keepPlan ? ' (Plan bewusst nicht angepasst)' : '') : 'ungeplant', bewertung: a.plan ? verdict(a) : undefined, unzuverlaessig: a.unreliable || undefined })) };
 }
 function fitInfo() {
   if (!PLAN) return {};
@@ -4502,7 +4632,7 @@ function fitInfo() {
   const ser = (h.series || []).slice(-42).filter((_, i, a) => i % 3 === 0 || i === a.length - 1).map(p => ({ d: p.date, ctl: Math.round(p.ctl), atl: Math.round(p.atl), tsb: Math.round(p.tsb) }));
   const ci = Object.keys(S.checkins || {}).filter(d => d >= E.addD(today, -14)).sort().map(d => Object.assign({ datum: d }, S.checkins[d]));
   return { heute: { ctl: Math.round(h.ctl), atl: Math.round(h.atl), tsb: Math.round(h.ctl - h.atl), ausAktivitaeten: h.fromActs, lueckenlosSeit: h.anchor || null, profilwerteCtlAtl: [+S.profile.ctl, +S.profile.atl] }, verlauf: ser, ftp: +S.profile.ftp, ftpReferenz: PLAN.eftp ? { watt: PLAN.eftp.ref.v, basis: PLAN.eftp.ref.basis, datum: PLAN.eftp.ref.date, testAlterTage: PLAN.eftp.testAge } : null, ftpAusTrainingBestaetigt: PLAN.eftp && PLAN.eftp.conf ? { watt: PLAN.eftp.conf.v, basis: PLAN.eftp.conf.basis, datum: PLAN.eftp.conf.date, grund: PLAN.eftp.conf.why } : null, nichtGewerteteAbschnitte: PLAN.eftp ? PLAN.eftp.cands.filter(c => c.ok !== true).map(c => ({ datum: c.date, minuten: c.min, watt: c.p, grund: c.why })) : [], ftpVerlauf: S.profile.ftpLog || [],
-    cpAusTraining: PLAN.cpTrain && !PLAN.cpTrain.missing ? PLAN.cpTrain : null,
+    cpAusBestwerten: PLAN.cpTrain ? PLAN.cpTrain.all.filter(c => !c.missing).map(c => ({ umgebung: E.ENVN[c.env], cp: c.cp, wPrimeJ: c.wprime, stimmig: c.ok, punkte: c.pts })) : [], offeneBestwerte: (PLAN.bestOpen || []).map(x => ({ datum: x.date, minuten: x.min, watt: x.p, umgebung: E.ENVN[x.env] })),
     tests: { cp: S.profile.cp || null, wPrimeJ: S.profile.wprime || null, map: S.profile.map || null, criticalSpeed: S.profile.cs || null, vo2maxSchaetzung: S.profile.vo2est || null, durabilityAbfall20min: S.profile.durDrop, verlauf: (S.profile.testLog || []).slice(-10) },
     formAmZiel: (PLAN.goalForms || []).map(x => ({ ziel: x.g.name, prio: x.g.prio, datum: x.g.start, erwarteteForm: x.form == null ? null : Math.round(x.form) })), taper: PLAN.taper ? { faktor: PLAN.taper.factor } : null, checkins: { skala: '1 = sehr schlecht, 2 = schlecht, 3 = normal (nichts Besonderes), 4 = gut, 5 = sehr gut', tage: ci },
     vergangenePlaene: Object.keys(S.planLog || {}).sort().slice(-4).map(k => ({ woche: k, plan: S.planLog[k] })) };
@@ -4522,7 +4652,7 @@ Grundsätze:
 - Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, langer Lauf allein am Tag und nie am Tag vor Schlüsseleinheit oder Test (am Tag vor der langen Fahrt nur nachrangig), lange Ausfahrt und langer Lauf lassen sich unter „Tag anpassen“ auf einen Tag festlegen oder mit dem Nachbartag tauschen (z. B. Sa/So wegen Wetter), Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
 - Ändern kannst du nichts direkt. Für Änderungen rufe das Werkzeug aenderung_vorschlagen auf; der Athlet bestätigt per Knopf. Behaupte nie, etwas sei schon geändert. Schlage nur vor, was wirklich hilft – lieber eine gezielte Änderung als viele.
 - Hol dir Daten mit den Werkzeugen, bevor du über Aktivitäten, Fitness oder Wochen urteilst, und sag nur „ich habe abgefragt“, wenn du das Werkzeug in dieser Antwort wirklich aufgerufen hast. Hochgeladene Dateien aus früheren Saisons findest du mit aktivitaeten und tage = 1000; Tests erkennst du an Dateinamen wie „FTP“ oder „Test“ und an den Bestleistungen (FTP ≈ 95 % der besten 20 min).
-- FTP: Maßgeblich ist ftpReferenz (letzter Test). Bestleistungen aus dem Training zählen nur als bestätigter Maximalversuch (ftpAusTrainingBestaetigt: Test, Markierung durch den Athleten oder durchgehend hart gefahren mit Puls ≥ 94 % des Schwellenpulses). Harte Abschnitte jeder Fahrt (Dauer, Watt, Puls) liefert aktivitaeten unter hardeAbschnitte. Nenne nie eine FTP-Schätzung aus Grundlagenfahrten; die liegt zwangsläufig zu niedrig. Eine niedrigere FTP nur nach einem neuen Test.
+- FTP: Maßgeblich ist ftpReferenz (letzter Test). Bestleistungen aus dem Training zählen nur, wenn der Athlet sie als Bestwert übernommen hat oder sie aus einem Test stammen (ftpAusTrainingBestaetigt). offeneBestwerte hat er noch nicht entschieden. CP und W′ sind für Rolle und draußen getrennt berechnet. Harte Abschnitte jeder Fahrt (Dauer, Watt, Puls) liefert aktivitaeten unter hardeAbschnitte. Nenne nie eine FTP-Schätzung aus Grundlagenfahrten; die liegt zwangsläufig zu niedrig. Eine niedrigere FTP nur nach einem neuen Test.
 - Fitness (CTL/ATL) rechnet die App nur aus lückenlos hochgeladenen Zeiträumen (Lücken über 7 Tage gelten als fehlende Daten) und startet dort mit den Profilwerten. Läufe werden über die Herzfrequenz bewertet, nicht über Laufleistung.
 
 Heute: ${today} (${E.DOWL[(E.pD(today).getDay() + 6) % 7]}).
@@ -4741,6 +4871,8 @@ document.addEventListener('click', e => {
   else if (a === 'axdrop') { if (b.dataset.armed) { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Nicht übernommen'); setTimeout(askNext, 400); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich verwerfen?'; } }
   else if (a === 'axkeep') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const keep = b.dataset.v === '1'; closeDlg(); axSet(x, { ask: null, extra: true, keepPlan: keep || null }).then(() => { const wp = PLAN && PLAN.weeks[curWeekIndex()], hid = 'hard:' + x.date; if (!keep && wp && (wp.pending || []).some(r => r.id === hid)) { setDec(wp.week.start, [hid], 1); route(true); } toast(keep ? 'Gespeichert – Plan bleibt unverändert' : 'Gespeichert – Plan berücksichtigt die Aktivität'); setTimeout(askNext, 400); }); } }
   else if (a === 'axnext') askNext(true);
+  else if (a === 'bestok' || a === 'bestno') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const sel = {}; E.bestCands(x, ACTS, S.profile).forEach(c => { const el = $(`#dlgIn [data-bst="${c.w}"]`); sel[c.w] = a === 'bestok' && (!el || el.checked) ? 1 : 0; }); bestSet(x, sel); } }
+  else if (a === 'bst') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) bestSet(x, { [b.dataset.w]: +b.dataset.v }); }
   else if (a === 'axcheck') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { closeDlg(); axSet(x, { ask: 'plan', extra: true, plan: null }).then(() => axImpactDialog(x)); } }
   else if (a === 'donemark' || a === 'doneedit') { const s = findSession(b.dataset.sid); if (s) doneDialog(s); }
   else if (a === 'donesave') { const s = findSession(b.dataset.sid); if (s) doneSave(s, b); }
@@ -4761,7 +4893,7 @@ document.addEventListener('click', e => {
   else if (a === 'delgoal') { const snap = JSON.stringify(S), g = S.goals.find(x => x.id === b.dataset.id); S.goals = S.goals.filter(x => x.id !== b.dataset.id); route(true); settingChanged(`Saisonziele: „${g ? g.name : ''}“ entfernt`, snap); }
   else if (a === 'addslot') { const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster hinzugefügt (abends, 60 min, Rolle)`; baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', bike: true, run: true, strength: true }); route(true); settingChanged(r, snap); }
   else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
-  else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '', aid: b.dataset.aid || null }]); S.profile.ftp = v; save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
+  else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '', aid: b.dataset.aid || null }]); S.profile.ftp = v; closeDlg(); save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
   else if (a === 'icusave') icuConnect();
   else if (a === 'icuseed') icuSeed();
@@ -4810,7 +4942,7 @@ document.addEventListener('click', e => {
   else if (a === 'libopen') libDialog(b.dataset.id);
   else if (a === 'libplan') { if (E.RUNTEST[b.dataset.id]) libTerminDialog(b.dataset.id); else if (E.RUN[b.dataset.id]) runPlanDialog(b.dataset.id); else libPlanDialog(b.dataset.id); }
   else if (a === 'libeval') evalDialog(b.dataset.id);
-  else if (a === 'cpsave') { S.profile.cp = +b.dataset.v; S.profile.wprime = +b.dataset.w; S.profile.testLog = (S.profile.testLog || []).concat([{ date: today, test: 'CP aus Trainingsdaten', k: 'cp', v: b.dataset.v }]).slice(-30); save(); route(true); toast('CP gespeichert'); }
+  else if (a === 'cpsave') { S.profile.cp = +b.dataset.v; S.profile.wprime = +b.dataset.w; S.profile.cpEnv = b.dataset.env || ''; S.profile.testLog = (S.profile.testLog || []).concat([{ date: today, test: 'CP aus Bestwerten' + (b.dataset.env ? ' (' + E.ENVN[b.dataset.env] + ')' : ''), k: 'cp', v: b.dataset.v + ' W' }]).slice(-30); closeDlg(); save(); route(true); toast('CP gespeichert'); }
   else if (a === 'evalcalc') evalCalc(b.dataset.id);
   else if (a === 'evalapply') evalApply(b);
   else if (a === 'libtermin') libTerminDialog(b.dataset.id);
@@ -4862,7 +4994,9 @@ document.addEventListener('change', e => {
   if (e.target.id === 'ciSick') { setCheckin('sick', e.target.checked || null); setTimeout(() => route(true), 400); return; }
   if (e.target.id === 'ciHr') { setCheckin('hr', e.target.value ? +e.target.value : null); return; }
   if (e.target.id === 'ciNote') { setCheckin('note', e.target.value.trim().slice(0, 200) || null); return; }
-  if (e.target.dataset && e.target.dataset.maxeff) { const a = ACTS.find(x => x.id === e.target.dataset.maxeff); if (a) { a.maxEffort = e.target.checked; storeAct(a, true); replan(); } return; }
+  if (e.target.dataset && e.target.dataset.bst) return;   // Auswahl im Dialog „Neuer Bestwert“, gilt erst mit „Übernehmen“
+  if (e.target.dataset && e.target.dataset.bw) { const a = ACTS.find(x => x.id === e.target.dataset.id); if (a) { a.best = Object.assign({}, a.best, { [e.target.dataset.bw]: e.target.checked ? 1 : 0 }); storeAct(a, true); replan(); } return; }
+  if (e.target.dataset && e.target.dataset.env && e.target.tagName === 'SELECT') { const a = ACTS.find(x => x.id === e.target.dataset.env); if (a) { a.env = e.target.value; storeAct(a, true); replan(); } return; }
   if (e.target.dataset && e.target.dataset.unrel) { const a = ACTS.find(x => x.id === e.target.dataset.unrel); if (a) { a.unreliable = e.target.checked; storeAct(a, true); replan(); } return; }
   const k = e.target.dataset && e.target.dataset.k; if (!k) return;
   clearTimeout(inT);
