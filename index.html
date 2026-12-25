@@ -2058,6 +2058,81 @@ function bikeForRun(id, o, d) {
   while (m + 5 <= cap && tss(m) < (+o.tss || 0)) m += 5;
   return m >= need && m <= cap ? { min: m, tss: tss(m), where: sl && sl.where === 'draussen' ? 'draussen' : 'rolle' } : null;
 }
+/* Einzelne Einheit verschieben oder streichen (25.12.2026, Ollis Wunsch: heute Rad statt langem Lauf, Lauf auf morgen). Ändert NUR die
+   beteiligten gespeicherten Tage (dayPlan) – der Rest der Woche bleibt, nichts wird neu geplant. Nur laufende Woche, heute und später.
+   to = null: Einheit entfällt. mode bei belegtem Zieltag: 'add' zusätzlich, 'replace' statt der dortigen Einheiten, 'swap' tauschen.
+   Regeln werden geprüft und als Hinweise genannt, entscheiden tut der Nutzer. Liefert { st, sess, hints } oder { err }. */
+const mvSig = s => [s.sport, s.type, s.min, s.title].join('|');
+const mvOk = s => !!s && !s.matched && !s.fixedT && !s.commute && s.type !== 'pendel' && !['hin', 'heim'].includes(s.tz) && ['rad', 'lauf', 'kraft'].includes(s.sport);
+const isLongRun = s => s.sport === 'lauf' && (s.type === 'long' || !!s.lrun);
+function mvFit(s0, day, others, st, hints) {
+  const s = JSON.parse(JSON.stringify(s0)), dn = DOWL[day.d], fl = { rad: 'bike', lauf: 'run', kraft: 'strength' }[s.sport];
+  ['id', 'matched', 'more', 'frozen', 'roleWhy', 'subFrom', 'subFromType', 'subFromSport', 'alt'].forEach(k => delete s[k]);
+  s.date = day.date;
+  const fr = q => (+q.max || 0) - others.filter(o => o.slotId === q.id).reduce((a, o) => a + (+o.min || 0), 0);
+  const sl = (day.slots || []).filter(q => q[fl] !== false).sort((a, b) => (fr(b) >= s.min) - (fr(a) >= s.min) || fr(b) - fr(a))[0];
+  if (!sl) { s.slotId = null; s.tz = 'tag'; hints.push(`Am ${dn} ist kein Zeitfenster für ${{ rad: 'Rad', lauf: 'Laufen', kraft: 'Kraft' }[s.sport]} eingetragen.`); return s; }
+  s.slotId = sl.id; s.tz = sl.tz; if (s.sport !== 'kraft' && sl.where && sl.where !== 'beides') s.where = sl.where;
+  const cap = Math.floor(fr(sl) / 5) * 5;
+  if (fr(sl) >= s.min) return s;
+  const easy = s.sport === 'lauf' ? ['long', 'easy'].includes(s.type) : s.sport === 'rad' && !s.key && !s.tail && !s.longRide && libGroup(s.type) === 'easy';
+  if (easy && cap >= s.min * .8 && cap >= Math.max(25, s.sport === 'rad' ? needMin(s.type) : 0)) {   // Verfügbarkeit ist Obergrenze; bis 20 % kürzer wie beim Planen
+    const n = s.sport === 'lauf' ? mkRun(s.type, cap, paceSec(st.profile.runThreshold) || 300) : mkBike(s.type, cap);
+    hints.push(`Dein Zeitfenster am ${dn} hat ${fr(sl)} min, deshalb ${cap} statt ${s.min} min.`);
+    ['min', 'steps', 'tss', 'IF'].forEach(k => { if (n[k] !== undefined) s[k] = n[k]; });
+  } else hints.push(`Dein freies Zeitfenster am ${dn} (${Math.max(0, fr(sl))} min) ist kürzer als die Einheit (${s.min} min).`);
+  return s;
+}
+function moveSess(st0, plan, from, sig, to, mode, acts) {
+  const st = JSON.parse(JSON.stringify(st0)), all = plan.weeks.flatMap(w => w.days), wp = plan.weeks.find(w => w.days.some(d => d.date === from));
+  const F = all.find(d => d.date === from), T = to && all.find(d => d.date === to), dp = st.dayPlan || {}, ws = wp && wp.week.start;
+  if (!F || !Array.isArray(dp[from]) || !dp['v:' + ws] || (to && (!T || T.event || to === from || monday(to) !== ws || !Array.isArray(dp[to])))) return { err: 'Das geht nur zwischen Tagen der laufenden Woche.' };
+  const s0 = F.sessions.find(s => mvOk(s) && mvSig(s) === sig); if (!s0) return { err: 'Die Einheit ist nicht mehr offen.' };
+  const clean = s => { const c = JSON.parse(JSON.stringify(s)); ['id', 'matched', 'more', 'frozen'].forEach(k => delete c[k]); return c; };
+  const real = d => d.sessions.filter(s => s.sport !== 'event'), hints = [], busy = d => (acts || []).some(a => a.date === d);
+  let src = real(F).filter(s => s !== s0), dst = to ? real(T) : [], back = [], s = null;
+  if (to) {
+    if (mode === 'replace' || mode === 'swap') { const out = dst.filter(mvOk); dst = dst.filter(x => !out.includes(x)); if (mode === 'swap') back = out; }
+    s = mvFit(s0, T, dst, st, hints); dst = dst.map(clean).concat([s]);
+    back.forEach(b => { src = src.concat([mvFit(b, F, src, st, hints)]); });
+  }
+  src = src.map(clean);
+  st.dayPlan[from] = src; if (to) st.dayPlan[to] = dst;
+  /* Tausch aus der Bibliothek steckt schon in den gespeicherten Tagen – sonst wirkte er auf die verschobene Einheit */
+  if (st.subs) [from, to].forEach(d => { if (d) delete st.subs[d]; });
+  [from, to].forEach(d => d && st.dayPlan[d].forEach(x => { ['subFrom', 'subFromType', 'subFromSport'].forEach(k => delete x[k]); }));
+  /* Festlegungen wandern mit, damit eine spätere Neuplanung die Einheit am neuen Tag lässt */
+  st.exceptions = st.exceptions || {};
+  const pin = (d, k, on) => { const ex = Object.assign({}, st.exceptions[d]); if (on) { ex[k] = true; delete ex.rest; } else delete ex[k]; if (Object.keys(ex).length) st.exceptions[d] = ex; else delete st.exceptions[d]; };
+  [['lrHere', isLongRun], ['longHere', x => !!x.longRide && !x.b2b]].forEach(([k, is]) => {
+    if (![s0, ...back, ...(to ? real(T) : [])].some(is)) return;
+    [from, to].forEach(d => { if (d) pin(d, k, false); });
+    [from, to].forEach(d => { if (d && st.dayPlan[d].some(is)) { for (let i = 0; i < 7; i++) pin(addD(ws, i), k, false); pin(d, k, true); } });
+  });
+  if (to) {
+    /* Regelprüfung am neuen Stand */
+    const day = d => { const x = all.find(q => q.date === d); return x && { d: x.d, date: d, sessions: d === from ? src : d === to ? dst : x.sessions }; };
+    const isT = x => x.type === 'ftp' || x.kind === 'test', chk = (x, d) => {
+      const P = day(addD(d, -1)), N = day(addD(d, 1)), o = (d === from ? src : dst).filter(q => q !== x), h1 = hardDay({ sessions: [x] }), dn = DOWL[day(d).d];
+      const hardN = N && N.sessions.some(q => !q.longRide && hardDay({ sessions: [q] }));
+      if (N && N.sessions.some(isT) && (x.min > 45 || h1 || x.sport === 'kraft')) hints.push(`Am ${DOWL[N.d]} steht ein Test an: am Tag davor besser höchstens 45 min locker.`);
+      else if (h1 && !x.longRide && [P, N].some(q => q && hardDay(q))) hints.push(`Am ${dn} liegen dann weniger als 48 h zwischen zwei harten Tagen.`);
+      else if ((x.longRide || isLongRun(x)) && hardN) hints.push(`Am ${DOWL[N.d]} folgt eine Schlüsseleinheit – nach ${x.longRide ? 'der langen Ausfahrt' : 'dem langen Lauf'} fehlt dafür die Erholung.`);
+      if (isLongRun(x) && o.length) hints.push('Am Tag eines langen Laufs plant die App sonst kein Rad und keine Kraft.');
+      else if (o.some(isLongRun)) hints.push('Am selben Tag steht ein langer Lauf; sonst plant die App dort nichts dazu.');
+      else if (x.sport === 'kraft' ? hardDay({ sessions: o }) : h1 && o.some(q => q.sport === 'kraft')) hints.push('Kraft liegt dann am Tag einer Schlüsseleinheit oder langen Ausfahrt.');
+      if (x.sport === 'kraft' && [P, N].some(q => q && q.sessions.some(y => y.sport === 'kraft'))) hints.push('Kraft liegt dann an zwei Tagen hintereinander.');
+    };
+    dst.filter(x => x === s).forEach(x => chk(x, to)); src.slice(src.length - back.length).forEach(x => chk(x, from));
+    const wd = wp.days.map(d => day(d.date)), was = wp.days.map(d => d.sessions), free = q => !q.length;
+    const freeN = wd.filter(q => free(q.sessions) && !busy(q.date)).length, freeO = wp.days.filter((d, i) => free(was[i]) && !busy(d.date)).length;
+    if (wp.week.kind === 'recovery' && freeO && !freeN) hints.push('In der Entlastungswoche bleibt dann kein Tag ganz frei.');
+  }
+  /* Wochenhinweise: Aussagen über Ruhetage und Wochenaufbau stimmen nicht mehr */
+  const nk = 'n:' + ws, line = to ? `${s0.title} von ${DOWL[F.d]} auf ${DOWL[T.d]} verschoben${mode === 'swap' ? ' (Tage getauscht)' : ''} – deine Entscheidung.` : `${s0.title} am ${DOWL[F.d]} gestrichen – deine Entscheidung.`;
+  st.dayPlan[nk] = [line].concat((dp[nk] || []).filter(n => !/^(Wochenaufbau:|Ruhetag )/.test(n)));
+  return { st, sess: s, hints: [...new Set(hints)] };
+}
 const subVal = v => { const p = String(v || '').split(':'); return { id: p[0], from: p[1] || '' }; };
 function applySubs(weeks, st) {
   const subs = st.subs || {}, tp = paceSec(st.profile.runThreshold) || 300;
@@ -2208,7 +2283,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2669,7 +2744,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '21.12.2026 c';
+const APP_VERSION = '25.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
@@ -3150,7 +3225,7 @@ function weekBlock(i, o) {
   const fit = wp.endFit;
   const pct = (a) => t.endu + t.kraft ? (a / (t.endu + t.kraft) * 100).toFixed(1) : 0;
   const days = wp.days.map(d => {
-    const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" data-aid="${esc(a.id)}">${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
+    const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" ${a.ask ? `data-act="axopen" data-id="${esc(a.id)}"` : `data-aid="${esc(a.id)}"`}>${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
     const ses = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="ses sp-${s.sport}${s.weekKey ? ' wkkey' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" ${c ? `aria-label="${esc(s.title)}: ${c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht'}"` : ''}><span class="bar"></span><span>${s.weekKey ? '<span class="star">★ Schlüsseleinheit</span> ' : ''}<span class="t">${esc(s.title)}</span>
       <span class="m"> · ${s.sport === 'event' ? 'Saisonziel' : tzText(s, d) + (s.where ? ' · ' + (WHERE[s.where] || '') : '') + (s.tss ? ' · ' + s.tss + ' TSS' : '')}</span>${s.matched || (c && c.st === 'miss') ? doneLine(s, c) : ''}${profSvg(s, 'prof')}</span>
       <span class="d">${s.min ? H(s.min) : ''}${c ? `<span class="sti st-${c.st}" aria-hidden="true">${CMPI[c.st]}</span>` : ''}</span></button>`; }).join('');
@@ -3285,7 +3360,7 @@ function openSession(id) {
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${s.sport}">${s.sport === 'rad' ? 'Rad' : s.sport === 'lauf' ? 'Lauf' : s.sport === 'kraft' ? 'Kraft' : 'Rennen'}${s.zone ? ' · ' + esc(s.zone) : ''}</span><button class="btn sm" data-act="close">Schließen</button></div>
     <h2 id="dlgT">${esc(s.title)}</h2>
     <div class="mut">${E.DOWL[(d.getDay() + 6) % 7]}, ${dfmt(s.date)} · ${tzText(s, findDay(s.date))}${s.where ? ' · ' + (WHERE[s.where] || '') : ''}${s.min ? ' · ' + H(s.min) + ' h' : ''}${s.tss ? ' · ' + s.tss + ' TSS' + (s.IF ? ' · IF ' + s.IF.toFixed(2) : '') : ''}</div>
-    ${doneBox(s)}
+    ${doneBox(s)}${moveBtns(s)}
     ${profSvg(s, 'bigprof')}${body}
     ${s.weekKey ? `<p class="keybox"><strong>★ Schlüsseleinheit der Woche.</strong> ${esc(s.weekKeyWhy)} Wenn die Woche eng wird: diese Einheit zuerst schützen.</p>` : ''}
     ${s.subFrom ? `<p class="keybox small">${s.subFromSport === 'lauf' ? 'Rad statt Lauf – gleiche Belastung wie' : 'Aus der Bibliothek gewählt statt'} „${esc(s.subFrom)}“. <button class="btn sm" data-act="subclr" data-date="${s.date}">Original wiederherstellen</button></p>` : ''}
@@ -3400,12 +3475,61 @@ function askNext(force) {
   if (!force && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const a = axPending().find(x => force || !axLater.has(x.id));
   if (!a) { const b = bestPending().find(x => force || !axLater.has('b' + x.id)); if (b) bestDialog(b); return; }
-  if (a.ask === 'plan') axImpactDialog(a); else axDialog(a);
+  axOpen(a);
+}
+/* Entscheidung zu genau dieser Aktivität. Ein offener Dialog (Aktivitätsansicht) wird vorher geschlossen – bis 21.12.2026 c tat
+   „Jetzt entscheiden“ dort nichts, weil askNext bei offenem Dialog abbricht. */
+function axOpen(a) { if (!a) return; closeDlg(); if (a.ask === 'plan') axImpactDialog(a); else if (a.ask) axDialog(a); else openAct(a.id); }
+/* ---------- Einheit verschieben oder streichen (25.12.2026) ----------
+   Ändert nur die beteiligten Tage der laufenden Woche (E.moveSess), der Rest bleibt. Immer mit Rückfrage „bisher → neu“.
+   MV.act: Aktivität, die stattdessen gemacht wurde – sie wird erst mit „Ja“ als zusätzliche Aktivität gespeichert. */
+let MV = null;
+const dayTomorrow = d => d === today ? 'heute' : d === E.addD(today, 1) ? 'morgen' : dayName(d);
+function mvDays(from) { const wp = PLAN && PLAN.weeks[curWeekIndex()]; return wp && wp.days.some(d => d.date === from) ? wp.days.filter(d => d.date >= today && d.date !== from && !d.event) : []; }
+const mvAble = s => E.mvOk(s) && s.date >= today && S.dayPlan && Array.isArray(S.dayPlan[s.date]) && mvDays(s.date).length > 0;
+function moveBtns(s) {
+  if (!mvAble(s)) return '';
+  const l = mvDays(s.date), t = l.find(d => d.date === E.addD(today, 1)), b = (d, x) => `<button class="btn" data-act="mv" data-sid="${esc(s.id)}"${d ? ` data-to="${d}"` : ''}>${x}</button>`;
+  return `<div class="row">${t ? b(t.date, 'Auf morgen verschieben') : ''}${!t || l.length > 1 ? b('', t ? 'Anderer Tag …' : 'Verschieben …') : ''}</div>`;
+}
+function moveStart(s, o) { if (!s) return; if (AVD || PEND) { toast('Erst die offene Änderung bestätigen.'); return; } closeDlg(); MV = Object.assign({ from: s.date, sig: E.mvSig(s), title: s.title }, o); moveDialog(); }
+function moveDialog() {
+  const m = MV; if (!m) return;
+  const head = (h, sub) => `<div class="row" style="justify-content:space-between"><span class="tag">${m.drop ? 'Einheit streichen' : 'Einheit verschieben'}</span><button class="btn sm" data-act="mvno">Abbrechen</button></div><h2 id="dlgT">${h}</h2>${sub ? `<p class="small">${sub}</p>` : ''}`;
+  const show = h => { $('#dlgIn').innerHTML = h; $('#dlg').classList.add('open'); };
+  if (!m.drop && !m.to) {
+    const l = mvDays(m.from); if (!l.length) { MV = null; toast('Diese Woche ist kein anderer Tag mehr übrig.'); return; }
+    show(head(`„${esc(m.title)}“ auf welchen Tag?`) + `<div class="grid">${l.map(d => `<button class="btn" data-act="mvto" data-to="${d.date}">${dayName(d.date)}, ${dfmt(d.date)} <span class="small mut">· ${esc(daySum(d.sessions))}</span></button>`).join('')}</div>`); return;
+  }
+  const T = m.to && findDay(m.to), occ = T ? T.sessions.filter(E.mvOk) : [];
+  if (occ.length && !m.mode) {
+    const swap = !ACTS.some(a => a.date === m.from) && !m.act;
+    show(head(`Am ${dayName(m.to)} steht schon etwas`, `Geplant: ${esc(daySum(occ))}. Was soll damit passieren?`) + `<div class="grid">${swap ? '<button class="btn pri" data-act="mvmode" data-v="swap">Beide Tage tauschen</button>' : ''}<button class="btn" data-act="mvmode" data-v="replace">${esc(daySum(occ))} entfällt</button><button class="btn" data-act="mvmode" data-v="add">Beides an diesem Tag machen</button></div>`); return;
+  }
+  let r, cand; try { r = E.moveSess(plain(S), PLAN, m.from, m.sig, m.drop ? null : m.to, m.mode, ACTS); if (!r.err) cand = E.planAll(plain(r.st), today, ACTS); } catch (e) { console.error(e); r = { err: 'Das ließ sich nicht berechnen.' }; }
+  if (r.err) { MV = null; closeDlg(); toast(r.err + ' Plan unverändert.'); return; }
+  show(head(m.drop ? `„${esc(m.title)}“ streichen?` : `„${esc(m.title)}“ auf ${dayTomorrow(m.to)} verschieben?`, m.act ? `„${esc(m.act.name)}“ wird als zusätzliche Aktivität gespeichert.` : '')
+    + `<p><strong>Das ändert sich im Plan</strong> <span class="small mut">(bisher → neu)</span></p>${diffHtml(dayDiff(PLAN, cand, today, E.addD(E.monday(today), 6)))}`
+    + (r.hints.length ? `<p class="small"><strong>Zu beachten:</strong></p><ul class="small">${r.hints.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : '')
+    + `<p class="small mut">Alle anderen Tage bleiben, wie sie geplant sind.</p><div class="row"><button class="btn pri" data-act="mvok">${m.drop ? 'Ja, streichen' : 'Ja, verschieben'}</button><button class="btn" data-act="mvno">Nein, so lassen</button></div>`);
+}
+let mvBusy = false;
+async function moveOk() {
+  const m = MV; if (!m || mvBusy) return; mvBusy = true;
+  try {
+    const r = E.moveSess(plain(S), PLAN, m.from, m.sig, m.drop ? null : m.to, m.mode, ACTS);
+    MV = null; closeDlg(); if (r.err) { toast(r.err + ' Plan unverändert.'); return; }
+    S = r.st; save();
+    const a = m.act && ACTS.find(x => x.id === m.act.id);
+    if (a) await axSet(a, { ask: null, extra: true, keepPlan: null, plan: null, name: m.act.name || null, sport: m.act.sport || a.sport });
+    route(true); toast(m.drop ? 'Gestrichen' : `Verschoben auf ${dayTomorrow(m.to)}`); setTimeout(askNext, 400);
+  } finally { mvBusy = false; }
 }
 function axHead(a) { return `${E.DOW[(E.pD(a.date).getDay() + 6) % 7]}, ${dfmt(a.date)} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.dist ? ' · ' + (a.dist / 1000).toFixed(1).replace('.', ',') + ' km' : ''}${a.avgHR ? ' · Ø ' + a.avgHR + ' bpm' : ''}${a.np ? ' · NP ' + a.np + ' W' : ''}`; }
 function axDialog(a) {
   const c = openSes(a.date, a.sport);
   const why = c.length ? `Geplant ist an dem Tag ${c.map(s => `„${esc(s.title)}“ (${H(s.min)} h)`).join(' bzw. ')} – die Aktivität sieht nicht danach aus.` : `An dem Tag ist keine ${a.sport === 'rad' ? 'Radeinheit' : a.sport === 'lauf' ? 'Laufeinheit' : a.sport === 'kraft' ? 'Krafteinheit' : 'Einheit dieser Art'} offen.`;
+  const ow = a.date === today && findDay(today) ? findDay(today).sessions.filter(s => E.mvOk(s) && Array.isArray((S.dayPlan || {})[today])) : [], mvd = mvDays(a.date).length;
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">Neue Aktivität</span><button class="btn sm" data-act="axlater" data-id="${esc(a.id)}">Später</button></div>
     <h2 id="dlgT">${esc(actName(a))}</h2>
     <div class="mut">${axHead(a)}</div>
@@ -3414,7 +3538,8 @@ function axDialog(a) {
     <label class="f">Art<select id="axS">${[['rad', 'R – Rad'], ['lauf', 'L – Lauf'], ['kraft', 'K – Kraft'], ['sonst', 'Sonstiges']].map(([k, l]) => `<option value="${k}"${a.sport === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn pri" data-act="axextra" data-id="${esc(a.id)}">Als zusätzliche Aktivität speichern</button>
     ${c.map(s => `<button class="btn" data-act="axmatch" data-id="${esc(a.id)}" data-sid="${esc(s.id)}">Als „${esc(s.title)}“ abhaken</button>`).join('')}
-    <button class="btn" data-act="axdrop" data-id="${esc(a.id)}">Nicht übernehmen</button></div>
+    <button class="btn" data-act="axdrop" data-id="${esc(a.id)}">Nicht übernehmen</button><button class="btn" data-aid="${esc(a.id)}">Auswertung ansehen</button></div>
+    ${ow.map(s => `<p style="margin-bottom:6px"><strong>Statt „${esc(s.title)}“ (${H(s.min)} h) gemacht?</strong></p><div class="row">${mvd ? `<button class="btn" data-act="mvx" data-id="${esc(a.id)}" data-sid="${esc(s.id)}">„${esc(s.title)}“ verschieben</button>` : ''}<button class="btn" data-act="mvx" data-drop="1" data-id="${esc(a.id)}" data-sid="${esc(s.id)}">„${esc(s.title)}“ streichen</button></div>`).join('')}
     <p class="small mut">Zusätzlich gespeichert hakt sie keine geplante Einheit ab. Danach prüft die App, ob sich durch die Belastung am Plan etwas ändern würde – du entscheidest. „Nicht übernehmen“ verwirft die Aktivität (sie zählt dann auch nicht für Fitness und Wochensummen).</p>`;
   $('#dlg').classList.add('open'); AXOPEN = a.id;
 }
@@ -3614,6 +3739,7 @@ function planRulesHtml() {
     <li><strong>Mehr Radumfang ohne zusätzlichen Termin:</strong> Heimweg verlängern, locker weiterfahren direkt nach der Schlüsseleinheit (nicht vor langer Fahrt, Test oder Rennen und nicht in Testwochen – dort fehlt Umfang wegen des Testprotokolls, das ist gewollt), lange Fahrt verlängern. Was am Stück gefahren wird, steht als ein Workout im Plan (z. B. „Sweet Spot 3×12 + 30 min locker“, „Heimweg + 30 min verlängert“) – so passt es zur Aufzeichnung deines Radcomputers. Fährst du einen Teil getrennt (z. B. Verlängerung auf der Rolle), wertet die App beide Aktivitäten zusammen aus. Ist ein Tag mit angehängtem lockeren Teil ein Pendeltag, schlägt die App vor, stattdessen mit dem Rad zu pendeln und die Schlüsseleinheit auf dem Heimweg zu fahren.</li>
     <li><strong>Anpassung – Check-in vor Form:</strong> Erledigte Einheiten (FIT oder „Als erledigt markieren“) gehen in Fitness, Ermüdung und Form ein; TSS mit der FTP, die am Tag der Fahrt galt. <strong>In der laufenden Woche ändert die App nichts von selbst:</strong> Spricht etwas für eine Änderung (Check-in, Ermüdung, verpasste Schlüsseleinheit, deutlich härterer Tag als geplant), zeigt sie oben in der Woche Grund und Vorschlag, und du entscheidest. Ihre Regeln dafür: Beine ≤ 2 oder zwei Werte ≤ 2 → heute keine Schlüsseleinheit; Schmerzen → heute kein Lauf, keine Kraft, nur locker; krank → Ruhetag; drei schlechte Check-ins in vier Tagen → drei Tage nur kurz und locker. Die Form (unter −30) verschiebt Schlüsseleinheiten nur, wenn es heute keinen unauffälligen Check-in gibt (Beine eingetragen, kein Wert unter 3; 3 = normal) – −30 ist eine Faustregel, kein validierter Wert. Verpasste Schlüsseleinheiten holt die App nur nach, wenn dafür keine geplante Einheit und nicht die lange Fahrt weichen muss; sonst entfallen sie. <span class="mut">${q(R.check)}</span></li>
     <li><strong>Lange Ausfahrt und langen Lauf verlegen:</strong> Kostet ein festgelegter langer Lauf eine Schlüsseleinheit oder die lange Ausfahrt, steht das in den Hinweisen – mit einem empfohlenen Tag; geändert wird nichts ohne dich. Unter „Tag anpassen“ legst du fest, an welchem Tag die lange Ausfahrt oder der lange Lauf stattfindet, oder tauschst den Tag mit dem Vor- oder Folgetag (z. B. Samstag und Sonntag wegen Wetter oder Familie). Vorher zeigt die App, was durch was ersetzt wird; geändert wird erst nach deinem „Ja“. Passt das Zeitfenster nicht, sagt sie es und lässt den Plan, wie er ist. Am Tag nach einem festgelegten langen Lauf plant sie keine Schlüsseleinheit.</li>
+    <li><strong>Verschieben:</strong> Jede offene Einheit der laufenden Woche lässt sich in ihrer Ansicht auf einen anderen Tag legen. Nur die beteiligten Tage ändern sich; du siehst vorher „bisher → neu“ und Hinweise, falls eine Planungsregel verletzt wird. Hast du etwas anderes gemacht als geplant, kannst du das direkt bei der neuen Aktivität entscheiden: zusätzlich speichern, die geplante Einheit verschieben oder streichen.</li>
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
     <li><strong>Bestwerte und Tests:</strong> Bringt eine neue Fahrt über 3 bis 20 min den höchsten Wert der letzten 90 Tage, fragt die App: übernehmen oder verwerfen. Nur übernommene Werte und Tests zählen für FTP-Vorschlag, CP, W′ und VO2max; Rolle und draußen werden getrennt ausgewertet. FTP und CP ändern sich nur auf Knopfdruck. Sind die Leistungswerte einer Fahrt als unzuverlässig markiert, schätzt die App ihre Belastung aus Ø-Puls und Schwellenpuls, abgeglichen mit deinen zuverlässigen Fahrten (Näherung, bei Intervallen ungenauer). </li>
@@ -4299,7 +4425,7 @@ function openAct(id) {
   const tid = a.tid && !a.unreliable ? `<p><strong>Intensitätsverteilung:</strong> ${a.tid[0]} % unter 75 % FTP · ${a.tid[1]} % 75–100 % · ${a.tid[2]} % über FTP</p>` : '';
   const plan = a.plan ? `<p><strong>Geplant:</strong> ${esc(a.plan.title)} · ${H(a.plan.min)} h · ${a.plan.tss} TSS${a.plan.IF ? ' · IF ' + a.plan.IF.toFixed(2) : ''}. <strong>Absolviert:</strong> ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}. ${verdict(a)}</p>
       ${a.date >= E.addD(today, -14) ? `<div class="row"><button class="btn sm" data-act="axcheck" data-id="${esc(a.id)}">Keine Plan-Einheit – als zusätzliche Aktivität führen</button></div>` : ''}`
-    : a.ask ? `<p class="mut">Noch offen, wie die App diese Aktivität behandeln soll.</p><div class="row"><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>`
+    : a.ask ? `<p class="mut">Noch offen, wie die App diese Aktivität behandeln soll.</p><div class="row"><button class="btn sm pri" data-act="axopen" data-id="${esc(a.id)}">Jetzt entscheiden</button></div>`
     : a.extra ? `<p><strong>Zusätzliche Aktivität</strong> – ${a.keepPlan ? 'die Planung lässt sie außen vor (Plan unverändert). Für Fitness, Wochensummen und Auswertung zählt sie.' : 'der Plan berücksichtigt ihre Belastung.'}</p>${a.date >= E.addD(today, -14) ? `<div class="row"><button class="btn sm" data-act="axcheck" data-id="${esc(a.id)}">Auswirkung auf den Plan prüfen und neu entscheiden</button></div>` : ''}`
     : '<p class="mut">Keine passende geplante Einheit an diesem Tag.</p>';
   $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${a.sport}">${SPN[a.sport] || 'Aktivität'}</span><button class="btn sm" data-act="close">Schließen</button></div>
@@ -4951,7 +5077,14 @@ document.addEventListener('click', e => {
   else if (a === 'axmatch') { const x = ACTS.find(y => y.id === b.dataset.id), s = findSession(b.dataset.sid); if (x && s) { closeDlg(); axSet(x, { ask: null, extra: null, keepPlan: null, planType: s.subFromType || s.type, name: ($('#axN') && $('#axN').value.trim()) || null }).then(() => { toast('Abgehakt: ' + s.title); setTimeout(askNext, 400); }); } }
   else if (a === 'axdrop') { if (b.dataset.armed) { removeAct(b.dataset.id); closeDlg(); replan(); route(true); toast('Nicht übernommen'); setTimeout(askNext, 400); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich verwerfen?'; } }
   else if (a === 'axkeep') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const keep = b.dataset.v === '1'; closeDlg(); axSet(x, { ask: null, extra: true, keepPlan: keep || null }).then(() => { const wp = PLAN && PLAN.weeks[curWeekIndex()], hid = 'hard:' + x.date; if (!keep && wp && (wp.pending || []).some(r => r.id === hid)) { setDec(wp.week.start, [hid], 1); route(true); } toast(keep ? 'Gespeichert – Plan bleibt unverändert' : 'Gespeichert – Plan berücksichtigt die Aktivität'); setTimeout(askNext, 400); }); } }
-  else if (a === 'axnext') askNext(true);
+  else if (a === 'axnext') { closeDlg(); askNext(true); }
+  else if (a === 'axopen') axOpen(ACTS.find(y => y.id === b.dataset.id));
+  else if (a === 'mv') moveStart(findSession(b.dataset.sid), { to: b.dataset.to || null });
+  else if (a === 'mvx') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) moveStart(findSession(b.dataset.sid), { drop: !!b.dataset.drop, act: { id: x.id, name: ($('#axN') && $('#axN').value.trim()) || actName(x), sport: $('#axS') ? $('#axS').value : x.sport } }); }
+  else if (a === 'mvto') { if (MV) { MV.to = b.dataset.to; moveDialog(); } }
+  else if (a === 'mvmode') { if (MV) { MV.mode = b.dataset.v; moveDialog(); } }
+  else if (a === 'mvok') moveOk();
+  else if (a === 'mvno') { MV = null; closeDlg(); toast('Plan unverändert'); }
   else if (a === 'bestok' || a === 'bestno') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const sel = {}; E.bestCands(x, ACTS, S.profile).forEach(c => { const el = $(`#dlgIn [data-bst="${c.w}"]`); sel[c.w] = a === 'bestok' && (!el || el.checked) ? 1 : 0; }); bestSet(x, sel); } }
   else if (a === 'bst') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) bestSet(x, { [b.dataset.w]: +b.dataset.v }); }
   else if (a === 'axcheck') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { closeDlg(); axSet(x, { ask: 'plan', extra: true, plan: null }).then(() => axImpactDialog(x)); } }
