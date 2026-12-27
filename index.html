@@ -346,7 +346,7 @@ function defaultState() {
   const slot = (tz, max, where, run, strength) => ({ tz, max, where, run, strength });
   return {
     version: 3, setupDone: false, updated: '', lastBackup: null,
-    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, cpEnv: '', map: 0, cs: '', vo2est: 0, vo2start: 0, vo2startDate: '', durDrop: null, testLog: [] },
+    profile: { ftp: 250, hrMax: 185, lthr: 165, runThreshold: '5:00', weight: 75, ctl: 40, atl: 40, fitDate: '', currentHours: 8, maxWeekHours: 14, rampMax: 6, ftpLog: [], cp: 0, wprime: 0, cpEnv: '', map: 0, cs: '', vo2est: 0, vo2start: 0, vo2startDate: '', durDrop: null, testLog: [], hoursDate: '', hoursFix: '', restHr: 0 },
     goals: [],
     days: [
       { commute: false, rest: true, slots: [] },
@@ -603,6 +603,9 @@ const PHASE = {
   trans: { n: 'Erholung', c: 'trans', ramp: 1, IF: .65, txt: 'Nach dem Rennen: locker, keine Intervalle.' }
 };
 
+/* Laufende Nummer der Kalenderwoche. Der Wechsel der Einheiten hängt daran, NICHT an der Position im Plan (w.i): Die laufende Woche steht dort
+   immer an Stelle 0 – bis 25.12.2026 kam deshalb jede Woche dieselbe Variante dran, und die Vorschau vom Sonntag stimmte am Montag nicht mehr. */
+const wkNo = w => Math.round(diffDays('2024-01-01', w.start) / 7);
 function goalsSorted(st, from) { return (st.goals || []).filter(g => g.start && (g.end || g.start) >= from).sort((a, b) => a.start < b.start ? -1 : 1); }
 /* Standardwoche = Idealannahme für die Planung; konkrete Verfügbarkeit gibt es je Woche (weekAvail[Montag]) */
 function daysFor(st, ws) { return (st.weekAvail && st.weekAvail[ws]) || st.days; }
@@ -706,15 +709,20 @@ function buildSeason(st, today, opt) {
   // Umfang
   const cap = Math.min(+st.profile.maxWeekHours || 99, weekAvailMin(st) / 60);   // ohne feste Obergrenze begrenzen nur die Zeitfenster
   let loadH = Math.min(cap, opt.loadH0 || +st.profile.currentHours || 8), first = true;
-  let ctl = +st.profile.ctl || 40;
+  let ctl = opt.ctl0 != null ? opt.ctl0 : +st.profile.ctl || 40;
   const decay = 1 - Math.pow(41 / 42, 7);
   let runMin = opt.runStart || +st.prefs.runStartMin || 60;
   /* Langer Lauf (13.12.2026, Ollis Lauf-Ziel: in einem Jahr locker Marathon/Ultra, Nebenziel zum Rad): Start prefs.longRunStart (90 min),
      je Belastungswoche +10 min bis prefs.longRunMax (180 min). Entlastung −30 %, vor Rad-Hauptzielen weniger. REF.lauflang */
   let lr = opt.lrStart || +st.prefs.longRunStart || 90; const lrMax = Math.max(lr, +st.prefs.longRunMax || 180);
+  /* Gesteigert wird nur auf das, was der Körper wirklich hatte (27.12.2026): War die letzte Belastungswoche deutlich kürzer als ihr Ziel (unter 80 %,
+     z. B. Urlaub, krank, wenig Zeit), bleibt das Ziel stehen; ebenso der lange Lauf, wenn er nicht gelaufen wurde (unter 75 %). opt.ist = Gefahrenes
+     abgeschlossener Wochen { Montag: { h, run } }; ohne Eintrag (Zukunft, keine Daten) gilt die Woche als wie geplant gemacht. Trainerpraxis. */
+  let prevL = opt.prevLoad || null;
+  const doneL = () => { const q = prevL && opt.ist && opt.ist[prevL.start]; return q ? { h: q.h >= .8 * prevL.target, run: q.run >= .75 * (prevL.longRun || 0) } : { h: true, run: true }; };
   for (const w of W) {
     const ph = PHASE[w.phase];
-    if (w.kind === 'load') { if (!first || opt.rampFirst) { loadH = Math.min(cap, loadH * ph.ramp); runMin = Math.min(+st.prefs.runMaxMin || 300, runMin * 1.06); lr = Math.min(lrMax, lr + 10); } first = false; w.target = loadH; w.runBase = runMin; w.lrBase = lr; }
+    if (w.kind === 'load') { if (!first || opt.rampFirst) { const dl = doneL(); if (dl.h) { loadH = Math.min(cap, loadH * ph.ramp); runMin = Math.min(+st.prefs.runMaxMin || 300, runMin * 1.06); } if (dl.run) lr = Math.min(lrMax, lr + 10); } first = false; prevL = w; w.target = loadH; w.runBase = runMin; w.lrBase = lr; }
     else if (w.kind === 'recovery') w.target = loadH * .6;
     else if (w.kind === 'taper') w.target = loadH * (w.segGoal && w.segGoal.prio === 'A' ? tf : .6);
     else if (w.kind === 'race') w.target = loadH * (w.goal && w.goal.prio === 'A' ? tf * .7 : .4);
@@ -725,7 +733,7 @@ function buildSeason(st, today, opt) {
     if (tssW > maxW) { w.target = maxW / (ph.IF * ph.IF * 100); w.capped = true; if (w.kind === 'load') loadH = w.target; }
     if (w.kind === 'load') w.loadH = loadH;
     const D = (w.target * ph.IF * ph.IF * 100) / 7;
-    ctl = D + (ctl - D) * Math.pow(41 / 42, 7);
+    ctl = opt.ctl1 != null && w === W[0] ? opt.ctl1 : D + (ctl - D) * Math.pow(41 / 42, 7);
     const bikeA = w.segGoal && w.segGoal.sport !== 'lauf';
     let rm = runMin;
     if (w.kind === 'recovery') rm *= .7;
@@ -823,9 +831,9 @@ function mkStrength(kind, focus, extra, seed) {
 const isWinter = (w, st) => st.prefs.winterVO2 && w.phase === 'base' && [11, 0, 1].includes(pD(w.start).getMonth());
 /* Lange Fahrt mit späten Intervallen oder Renntempo ist selbst ein harter Reiz (Aufbau: jede zweite Belastungswoche, Spezifisch: jede Belastungswoche).
    Dann plant die App nur EINE weitere Intervalleinheit – sonst kämen VO2max, Schwelle und harte lange Fahrt in einer Woche zusammen. Trainerpraxis. */
-function longIntense(w) { return w.kind === 'load' && ((w.phase === 'build' && w.i % 2 === 1) || w.phase === 'peak'); }
+function longIntense(w) { return w.kind === 'load' && ((w.phase === 'build' && wkNo(w) % 2 === 1) || w.phase === 'peak'); }
 function keyList(w, st, noLong) {
-  const k = w.i;
+  const k = wkNo(w);
   const base = keyListRaw(w, st, k, noLong);
   if (w.ftpTest && base.length) return ['ftp', ...base.slice(1)];
   return base;
@@ -850,6 +858,26 @@ function strengthKind(w) { return w.phase === 'base' ? 'aufbau' : w.phase === 'b
 
 /* Zwischenspeicher (13.12.2026 g): planAll rechnet die Saison für drei Taper-Varianten; bis kurz vor dem Ziel sind die Wochen gleich.
    Die Gesamtplanung je Woche ist rechenintensiv – gleiche Eingaben (Woche, Kontext, Einstellungen) liefern eine Kopie mit neuen IDs. */
+/* Der Tag vor dem Wochenanfang (27.12.2026): Bis 25.12.2026 plante jede Woche, als gäbe es den Sonntag davor nicht – Schlüsseleinheit oder Test am
+   Montag waren direkt nach langer oder harter Fahrt möglich. Vergangenes zählt nach den Aktivitäten, heute nach Aktivitäten plus offenen Einheiten,
+   Künftiges nach Plan. q: keine Schlüsseleinheit am Folgetag; t: kein Test am Folgetag (Regel „am Vortag höchstens 45 min locker, keine Kraft“). */
+function dayInfo(date, today, acts, ses) {
+  const as = date <= today ? (acts || []).filter(a => a.date === date) : [], S = (ses || []).filter(x => x.sport !== 'event');
+  const bikeA = as.filter(a => a.sport === 'rad').reduce((t, a) => t + (+a.dur || 0) / 60, 0), runA = as.filter(a => a.sport === 'lauf').reduce((t, a) => t + (+a.dur || 0) / 60, 0);
+  const open = date > today ? S : date === today ? S.filter(x => !as.some(a => a.sport === x.sport)) : [];
+  const did = S.filter(x => !open.includes(x) && (x.sport === 'rad' ? bikeA >= x.min * .5 : x.sport === 'lauf' ? runA >= x.min * .5 : false)), all = open.concat(did);
+  const isHard = x => (!!x.key && x.type !== 'opener') || isFtpSess(x) || (x.type === 'termin' && (x.kind === 'test' || x.int === 'hart')) || (x.sport === 'lauf' && RUNQ.includes(x.type));
+  const o = {
+    date, real: date < today || as.length > 0,
+    min: Math.round(bikeA + runA + open.filter(x => x.sport === 'rad' || x.sport === 'lauf').reduce((t, x) => t + (+x.min || 0), 0)),
+    hard: all.some(isHard) || as.some(a => (+a.IF || 0) >= .85 || (+a.tss || 0) >= 150),
+    long: all.some(x => x.longRide) || bikeA >= 180,
+    lrun: all.some(x => x.sport === 'lauf' && (x.type === 'long' || x.lrun)) || runA >= 75,
+    run: runA > 0 || open.some(x => x.sport === 'lauf'), kraft: as.some(a => a.sport === 'kraft') || open.some(x => x.sport === 'kraft')
+  };
+  o.q = o.hard || o.long || o.lrun; o.t = o.q || o.min > 45 || o.kraft;
+  return o;
+}
 let WMEMO = null;
 function planWeek(st, w, today, ctx) {
   if (WMEMO) {
@@ -969,7 +997,8 @@ function planWeek0(st, w, today, ctx) {
     }));
     const hardIn = fixedHard.filter(i => i >= 0 && i <= 6);
     // ---------- 1. Tagesrollen festlegen ----------
-    const pastHard = ctx.pastHard || [];
+    const vt = ctx.vortag || null;                                   // Tag vor dem Montag
+    const pastHard = (ctx.pastHard || []).concat(vt && vt.q ? [-1] : []);
     const shareL = { base: .30, build: .30, peak: .35, taper: .30, trans: .35 }[w.phase] || .3;
     /* Festgelegte Tage (19.12.2026, Ollis Wunsch: Wochenende tauschen wegen Familie oder Wetter): „Tag anpassen“ →
        „Lange Ausfahrt an diesem Tag“ (ex.longHere) bzw. „Langer Lauf an diesem Tag“ (ex.lrHere). Die App legt die Einheit dorthin,
@@ -1026,14 +1055,17 @@ function planWeek0(st, w, today, ctx) {
         if (k === L || k === B) return;
         if (L != null && k === L + 1) return;                       // nie Schlüsseleinheit am Tag nach der langen Fahrt
         if (B != null && (k === B + 1 || k === B - 1)) return;
-        if (pastHard.includes(k - 1)) return;                         // 48 h nach einer bereits gefahrenen harten Einheit
+        if (pastHard.includes(k - 1) || (ctx.pastLr || []).includes(k - 1)) return;                         // 48 h nach einer bereits gefahrenen harten Einheit
         if (keys[i] === 'ftp') {                                     // Test nur ausgeruht
+          if ((k === 0 && vt && vt.t) || (ctx.pastT || []).includes(k - 1)) return;
+          if (D(k - 1) && !D(k - 1).past && (D(k - 1).sessions.some(q => q.fixedT && (q.sport === 'kraft' || q.min > 45)))) return;   /* eigener Termin am Vortag */
           if (hard.has(k - 1)) return;
           if (D(k - 1) && D(k - 1).event) return;
           if (w.testFresh && (k < 2 || hard.has(k - 2) || (D(k - 2) && D(k - 2).event) || lrPinD === k - 2)) return;   /* ohne Entlastungswoche davor: zwei lockere Tage vor dem Test */
         }
       }
       let sc = 0;
+      if (vt && vt.long && L === 0) sc -= 6;                         // lange Fahrt nicht direkt nach der langen Fahrt vom Sonntag
       fixedHard.forEach(f => { if (L === f - 1) sc -= 4; });
       TT.forEach(t => { if (t.int !== 'mittel' || isHardT(t)) return; const f = diffDays(w.start, t.date); if (ks.includes(f + 1)) sc -= 3; });   // nach einem mittleren Termin lieber keine Schlüsseleinheit
       if (L != null) { const c = lCap(L); sc += 8 * Math.min(1, c / lWant) + (c >= lMax ? 2 : 0); }
@@ -1072,7 +1104,7 @@ function planWeek0(st, w, today, ctx) {
       const saveKeys = keys.slice();
       const kept = dropIdx === -1 ? [] : saveKeys.filter((_, i) => i !== dropIdx);
       keys.splice(0, keys.length, ...kept);
-      dropPen = 15 * (saveKeys.length - kept.length) + (dropIdx === 0 || dropIdx === -1 ? 5 : 0) + (w.testMake && saveKeys.includes('ftp') && !kept.includes('ftp') ? 15 : 0);   /* Nachholtest geht vor */
+      dropPen = 15 * (saveKeys.length - kept.length) + (dropIdx === 0 || dropIdx === -1 ? 5 : 0) + (saveKeys.includes('ftp') && !kept.includes('ftp') ? 15 : 0);   /* fälliger Test geht anderen Schlüsseleinheiten vor (27.12.2026: nicht nur der Nachholtest) */
       tryCombo(L, B, ks);
       dropPen = 0;
       keys.splice(0, keys.length, ...saveKeys);
@@ -1111,8 +1143,8 @@ function planWeek0(st, w, today, ctx) {
         if (nx && nx.role === 'T') { x.role = 'preT'; x.cap = 45; }
         else if (nx && nx.role === 'Q') { x.role = 'preQ'; x.cap = 120; }   // locker, nicht zwingend kurz: bis 2 h je Einheit (REF erhol: bis 120 min unter VT1 kaum Erholungsbedarf)
         else if (nx && (nx.role === 'L' || nx.role === 'B2B')) { x.role = 'preL'; x.cap = 90; }
-        else if (D(d - 1) && ['Q', 'T'].includes(D(d - 1).role)) { x.role = 'postQ'; x.cap = 120; }
-        else if (D(d - 1) && ['L', 'B2B'].includes(D(d - 1).role)) { x.role = 'postL'; x.cap = 120; }
+        else if (D(d - 1) ? ['Q', 'T'].includes(D(d - 1).role) : vt && vt.hard) { x.role = 'postQ'; x.cap = 120; }
+        else if (D(d - 1) ? ['L', 'B2B'].includes(D(d - 1).role) : vt && vt.long) { x.role = 'postL'; x.cap = 120; }
       });
       days.forEach(x => {
         if (x.noQ || (ctx.noQToday && x.date === today) || (ctx.lightUntil && x.date <= ctx.lightUntil && !x.past)) { x.lightOnly = true; x.cap = Math.min(x.cap, 60); }
@@ -1138,8 +1170,8 @@ function planWeek0(st, w, today, ctx) {
         // mindestens die Mindestlänge der Phase (longMin), soweit Zeitfenster und Wochenumfang es hergeben
         let L = r15(clamp(Math.max(need * shareL, Math.min(longMin(st, w), need), Math.min(ctx.longPrev || 0, need)), 90, Math.min(sl.max, 420)));   // schon geplante Länge bleibt stabil
         let type = 'long';
-        if (w.kind === 'load' && w.phase === 'build') type = w.i % 2 ? 'dura' : 'gut';
-        if (w.kind === 'load' && w.phase === 'peak') type = w.i % 2 ? 'tempoL' : 'dura';
+        if (w.kind === 'load' && w.phase === 'build') type = wkNo(w) % 2 ? 'dura' : 'gut';
+        if (w.kind === 'load' && w.phase === 'peak') type = wkNo(w) % 2 ? 'tempoL' : 'dura';
         if (type !== 'long' && L < (longIntense(w) ? 120 : 150)) type = 'long';
         if (longIntense(w) && type === 'long' && !ctx.keysOverride) notes.push('Die lange Fahrt ist diese Woche zu kurz für späte Intervalle – dadurch eine Schlüsseleinheit weniger als sonst.');
         if (type === 'gut' && L < 180) type = 'long';
@@ -1191,7 +1223,7 @@ function planWeek0(st, w, today, ctx) {
         // langer Lauf nie am Tag vor Schlüsseleinheit oder Test. Am Tag vor der langen Fahrt erlaubt, aber nachrangig (19.12.2026, Ollis Zustimmung):
         // die lange Fahrt ist locker, und Radfahren leidet unter der Ermüdung vom Laufen deutlich weniger als Laufen selbst (REF.lrvor).
         const lrPinned = d === lrPinD;
-        const lrOk = runOk && wantLR && !x.lightOnly && (lrPinned || (lrPinD < 0 && !keep && !['preQ', 'preT'].includes(x.role)));
+        const lrOk = runOk && wantLR && !x.lightOnly && !(d === 0 && vt && vt.lrun && !lrPinned) && (lrPinned || (lrPinD < 0 && !keep && !['preQ', 'preT'].includes(x.role)));
         const krPen = (x.hin ? 20 : 0) + (x.role === 'preL' ? 10 : x.role === 'preQ' ? 2 : 0);   // Pendeltag nur als Notlösung (Ollis Festlegung)
         const other = sl => slots.filter(s2 => s2.id !== sl.id && x.commuteDay && grp(s2.tz) !== grp(sl.tz));   // Autotag: morgens und abends je eine Einheit
         if (x.hin && !keep) {                                           // mit dem Rad pendeln (hin + Heimweg, auf Wunsch verlängert)
@@ -1242,7 +1274,7 @@ function planWeek0(st, w, today, ctx) {
       const needFree = w.kind === 'recovery' && !days.some(x => x.rest && !x.event) ? 1 : 0, cF = needFree + 1, WF = 150;
       const cK = KRS + 1, cR = restNeed + 1, cL = wantLR + 1, cS = wantSR + 1, NS = (nB + 1) * cK * 2 * cR * cL * cS * 2 * cF, enc = (b, kr, kp, rs, lr, sr, rp, fz) => (((((((b * cK + kr) * 2 + kp) * cR + rs) * cL + lr) * cS + sr) * 2 + rp) * cF + (fz || 0));
       const V = [], BK = [], OP = [], RS = [];
-      let act = [enc(Math.min(nB, Math.round(used / 15)), 0, 0, 0, 0, 0, 0)], prevV = new Float64Array(NS).fill(-Infinity); prevV[act[0]] = 0;
+      let act = [enc(Math.min(nB, Math.round(used / 15)), 0, KRS && vt && vt.kraft ? 1 : 0, 0, 0, 0, vt && vt.run ? 1 : 0)], prevV = new Float64Array(NS).fill(-Infinity); prevV[act[0]] = 0;
       days.forEach((x, d) => {
         const v1 = new Float64Array(NS).fill(-Infinity), bk = new Int32Array(NS), opi = new Int16Array(NS), rsf = new Uint8Array(NS), rOk = restDayOk(x), ops = OPTS[d], nxtAct = [];
         for (const key of act) {
@@ -1311,7 +1343,7 @@ function planWeek0(st, w, today, ctx) {
           x.sessions[i] = nn; sl.used += op.bike; used += op.bike;
         }
         if (op.ks) {
-          add(x, S_(op.ks), mkStrength(sKind, P.focus || {}, { where: 'drinnen', roleWhy: (n.rest ? 'Am Ruhetag als einzige Einheit. ' : '') + 'Nie am Tag einer Schlüsseleinheit oder der langen Fahrt; Vor- und Folgetag sind in Ordnung, Pendeltage nur als Notlösung. Höchstens eine kurze lockere Einheit dazu – dann Kraft zuerst, das schützt den Kraftzuwachs (Eddens et al. 2018).' }, w.i + krN));
+          add(x, S_(op.ks), mkStrength(sKind, P.focus || {}, { where: 'drinnen', roleWhy: (n.rest ? 'Am Ruhetag als einzige Einheit. ' : '') + 'Nie am Tag einer Schlüsseleinheit oder der langen Fahrt; Vor- und Folgetag sind in Ordnung, Pendeltage nur als Notlösung. Höchstens eine kurze lockere Einheit dazu – dann Kraft zuerst, das schützt den Kraftzuwachs (Eddens et al. 2018).' }, wkNo(w) + krN));
           krN++;
         }
         if (op.rs) {
@@ -1489,14 +1521,16 @@ function fixLoads(acts, st) {
   });
   return acts;
 }
-/* Fitness nur aus lückenlos hochgeladenen Zeiträumen: Lücken über 7 Tage gelten als fehlende Daten, nicht als Pause */
+/* Fitness nur aus lückenlos hochgeladenen Zeiträumen: Lücken über 7 Tage gelten als fehlende Daten, nicht als Pause. Ausnahme (27.12.2026): Als Ruhetag
+   eingetragene Tage (Verfügbarkeit der Woche, z. B. Urlaub) zählen nicht zur Lücke – sonst sprang die Fitness nach einer Urlaubswoche auf den Startwert zurück. */
+function gapDays(st, a, b) { let n = diffDays(a, b); for (let d = addD(a, 1); d < b; d = addD(d, 1)) { const w = (st.weekAvail || {})[monday(d)], q = w && w[diffDays(monday(d), d)]; if (q && q.rest) n--; } return n; }
 function history(st, acts, today) {
   const valid = (acts || []).filter(a => a.date && a.date < today);
   const p = st.profile;
   const dates = [...new Set(valid.map(a => a.date))].sort();
-  if (!dates.length || diffDays(dates[dates.length - 1], today) > 10) return { ctl: +p.ctl || 0, atl: +p.atl || 0, series: [], fromActs: false, stale: !!dates.length };
+  if (!dates.length || gapDays(st, dates[dates.length - 1], today) > 10) return { ctl: +p.ctl || 0, atl: +p.atl || 0, series: [], fromActs: false, stale: !!dates.length };
   let anchor = dates[dates.length - 1];
-  for (let i = dates.length - 1; i > 0; i--) { if (diffDays(dates[i - 1], dates[i]) > 7) break; anchor = dates[i - 1]; }
+  for (let i = dates.length - 1; i > 0; i--) { if (gapDays(st, dates[i - 1], dates[i]) > 7) break; anchor = dates[i - 1]; }
   const dataAnchor = anchor;   // Beginn der lückenlosen Daten (für Abdeckung und Anpassungen)
   if (p.fitDate && p.fitDate > anchor && p.fitDate <= today) anchor = p.fitDate;   // korrigierter Startwert gilt ab diesem Tag (Wert zu Tagesbeginn)
   /* Krafttraining wie in intervals.icu: zählt zu 100 % zur Ermüdung, aber nicht zur Fitness */
@@ -1764,19 +1798,41 @@ function runPlan(st, today, actsAll, hist, tf) {
   // für Belastungswoche (Grundlage +5 %, Aufbau +3 %). Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche.
   // Wurde die letzte Belastungswoche nicht vertragen (gefahren < 85 % des Ziels), setzt die App beim tatsächlich Gefahrenen neu an.
   const sopt = { taperFactor: tf, st };
+  if (hist.coverDays >= 21) {                                        // Gefahrenes je abgeschlossener Woche: Grundlage für „nur nach gefahrener Woche steigern“
+    sopt.ist = {}; const m0 = monday(today), from = addD(m0, -7 * Math.min(26, Math.floor(hist.coverDays / 7)));
+    for (let ws = from; ws < m0; ws = addD(ws, 7)) { const l = acts.filter(a => a.date >= ws && a.date < addD(ws, 7)); sopt.ist[ws] = { h: l.filter(a => a.sport === 'rad').reduce((t, a) => t + (+a.dur || 0), 0) / 3600, run: Math.max(0, ...l.filter(a => a.sport === 'lauf').map(a => (+a.dur || 0) / 60)) }; }
+  }
   const anc = st.profile.hoursDate, ps = planStart(today, st);
+  /* Fitness für die Rampengrenze (max. CTL-Anstieg je Woche): Stand am Wochenbeginn, für die nächste Woche der Stand am Ende dieser Woche aus Gefahrenem
+     und gespeichertem Rest. Bis 25.12.2026 wurde der Stand von heute genommen und die ganze Woche noch einmal draufgerechnet – die Grenze und damit die
+     Vorschau der nächsten Woche änderten sich von Tag zu Tag. */
+  const ctlAt = d => { const x = (hist.series || []).find(q => q.date === addD(d, -1)); return x ? x.ctl : null; };   // zu Tagesbeginn
+  if (hist.fromActs && ps <= today) {
+    const c0 = ps === today ? hist.ctl : ctlAt(ps); if (c0 != null) sopt.ctl0 = c0;
+    let c = hist.ctl, ok = true;
+    for (let d = today; d <= addD(ps, 6); d = addD(d, 1)) {
+      const as = acts.filter(a => a.date === d), sv = (st.dayPlan || {})[d], fit = l => l.filter(x => x.sport !== 'kraft' && x.sport !== 'event').reduce((t, x) => t + (+x.tss || 0), 0);
+      if (!as.length && !Array.isArray(sv)) { ok = false; break; }
+      const t = fit(as) + (d === today && as.length ? fit((sv || []).filter(x => !as.some(a => a.sport === x.sport))) : as.length ? 0 : fit(sv));
+      c += (t - c) / 42;
+    }
+    if (ok) sopt.ctl1 = c;
+  }
   let lastBike = null;
   if (anc && monday(anc) < ps) {
-    const prev = buildSeason(st, anc, { taperFactor: tf });
+    const c1 = hist.fromActs ? ctlAt(monday(anc)) : null, prev = buildSeason(st, anc, { taperFactor: tf, ist: sopt.ist, ctl0: c1 });
     const tdp = testDays(st); prev.forEach(w => { if ([0, 1, 2, 3, 4, 5, 6].some(q => (st.dayPlan || {})[addD(w.start, q)] && tdp.has(addD(w.start, q)))) w.ftpTest = true; });
     const lw = prev.filter(w => w.start < ps && w.kind === 'load').pop();
     if (lw) {
-      sopt.loadH0 = lw.loadH; sopt.runStart = lw.runBase; sopt.lrStart = lw.lrBase; sopt.rampFirst = true;
+      sopt.loadH0 = lw.loadH; sopt.runStart = lw.runBase; sopt.lrStart = lw.lrBase; sopt.rampFirst = true; sopt.prevLoad = lw;
       if (hist.coverDays >= 21) {
         // Vertragen? Gefahren gegen das, was der Plan in deinen Zeitfenstern tatsächlich angeboten hat – die beste der letzten zwei Belastungswochen zählt
         const ev = d => (st.goals || []).some(g => g.start && d >= g.start && d <= (g.end || g.start));
         const ratios = prev.filter(w => w.start < ps && w.start > monday(anc) && w.kind === 'load').slice(-2).map(w => {   // nur Wochen, die schon mit diesem Bezug geplant wurden
-          const planned = planWeek(st, w, w.start, {}).totals.bike / 60;
+          /* Maßstab ist der Plan, der wirklich dastand (gespeicherte Tage). Eine Neuberechnung im Nachhinein kennt Test, Vortag und Änderungen nicht und
+             verlangte zu viel – die App hätte nach einer planmäßig kurzen Woche 20 % gekürzt (gefunden 27.12.2026, wirkte vorher nie, weil der Bezug verloren ging). */
+          const sv = [0, 1, 2, 3, 4, 5, 6].map(q => (st.dayPlan || {})[addD(w.start, q)]);
+          const planned = (sv.every(Array.isArray) ? sv.flat().filter(x => x.sport === 'rad').reduce((t, x) => t + (+x.min || 0), 0) : planWeek(st, w, w.start, {}).totals.bike) / 60;
           const done = (acts || []).filter(x => x.sport === 'rad' && x.date >= w.start && x.date < addD(w.start, 7) && !ev(x.date)).reduce((t, x) => t + (+x.dur || 0), 0) / 3600;
           return planned > 0 ? done / planned : 1;
         });
@@ -1814,6 +1870,13 @@ function runPlan(st, today, actsAll, hist, tf) {
   const fixedT = (st.termine || []).filter(t => t.lib === 'ftp' && t.date >= today && !isDone(t.date)).map(t => t.date).sort();
   ctx.ftpOk = proof.map(x => x.date);
   const ds = d => `${DOWL[(pD(d).getDay() + 6) % 7]}, ${+d.slice(8)}.${+d.slice(5, 7)}.`;
+  let prevWp = null; const vts = [];
+  const vortagOf = w => {
+    const d = addD(w.start, -1), inPlan = prevWp && prevWp.days.find(x => x.date === d), saved = Array.isArray(dpl[d]) ? dpl[d] : null;
+    if (d < today) return acts.some(a => a.date === d) ? dayInfo(d, today, acts, saved) : null;
+    if (d === today && !inPlan) return saved || acts.some(a => a.date === d) ? dayInfo(d, today, acts, saved) : null;
+    return inPlan ? dayInfo(d, today, acts, inPlan.sessions) : null;
+  };
   const weeks = season.map((w, i) => {
     const end = addD(w.start, 6), cur = i === 0 && w.start <= today, sv = cur ? [0, 1, 2, 3, 4, 5, 6].map(q => dpl[addD(w.start, q)]).filter(Array.isArray) : [];
     const running = sv.length > 0;   /* laufende Woche: weder kommt ungefragt ein Test dazu, noch fällt einer weg */
@@ -1824,7 +1887,8 @@ function runPlan(st, today, actsAll, hist, tf) {
       else if (w.postRec && testDue(last && last.date, w.start, LP)) w.ftpTest = true;
       else if (w.postRec && last && !last.test && testDue(lastTest, w.start, LP)) w.testSkip = { date: last.date, p: last.p };
     }
-    const wp = cur ? planCurrentWeek(st2, w, today, ctx, acts, todayDone) : planWeek(st2, w, today, i === 0 ? ctx : {});
+    const vt = vts[i] = vortagOf(w), cx = Object.assign({}, i === 0 ? ctx : {}, vt ? { vortag: vt } : {});
+    const wp = cur ? planCurrentWeek(st2, w, today, cx, acts, todayDone) : planWeek(st2, w, today, cx); prevWp = wp;
     const day = wp.days.find(d => d.date >= today && d.sessions.some(isFtpSess));
     if (day) {
       const auto = day.sessions.some(x => x.type === 'ftp'), wk = last ? Math.round(diffDays(last.date, day.date) / 7) : null;
@@ -1849,7 +1913,8 @@ function runPlan(st, today, actsAll, hist, tf) {
     let alt = null;
     try {
       const st3 = JSON.parse(JSON.stringify(st2)), ex = st3.exceptions[pin.date]; delete ex.lrHere; if (!Object.keys(ex).length) delete st3.exceptions[pin.date];
-      alt = i === 0 && wp.week.start <= today ? planCurrentWeek(st3, wp.week, today, ctx, acts, todayDone) : planWeek(st3, wp.week, today, i === 0 ? ctx : {});
+      const cx = Object.assign({}, i === 0 ? ctx : {}, vts[i] ? { vortag: vts[i] } : {});
+      alt = i === 0 && wp.week.start <= today ? planCurrentWeek(st3, wp.week, today, cx, acts, todayDone) : planWeek(st3, wp.week, today, cx);
     } catch (e) { return; }
     const fut = P => P.days.filter(d => d.date >= today).flatMap(d => d.sessions);
     const keysOf = P => fut(P).filter(q => q.sport === 'rad' && q.key && !q.longRide && !q.fixedT);
@@ -1889,7 +1954,7 @@ function runPlan(st, today, actsAll, hist, tf) {
   const byWeek = {};
   proj.series.forEach(p => { byWeek[monday(p.date)] = p; });
   weeks.forEach(wp => { const e = byWeek[wp.week.start]; if (e) wp.endFit = { ctl: e.ctl, atl: e.atl, tsb: e.ctl - e.atl }; });
-  return { season, weeks, proj, adjHours: anc ? null : rh, reanchored: !!sopt.reanchored, reanchor: sopt.reanchor || null, compliance: lastBike, profileUsed: st2.profile };
+  return { season, weeks, vts, proj, adjHours: anc ? null : rh, reanchored: !!sopt.reanchored, reanchor: sopt.reanchor || null, compliance: lastBike, profileUsed: st2.profile };
 }
 /* Laufende Woche: was schon war, bleibt stehen; verpasste Schlüsseleinheiten werden – wenn mit Erholung vereinbar – nachgeholt. */
 /* Bewertung einer geplanten Einheit (13.12.2026, Ollis Wunsch): 'ok' = im Ziel, 'dev' = gemacht, aber außerhalb der Toleranz,
@@ -1914,14 +1979,16 @@ function compliance(s, a, date, today) {
 }
 /* Stand der Planungslogik: ändert sich die Logik, werden gespeicherte KÜNFTIGE Tage einmal neu geplant (vergangene nie). Bei
    Planungsänderungen hochzählen. */
-const PLANVER = '2026-12-19a';
+const PLANVER = '2026-12-27a';
 function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
-  const full = planWeek(st, w, w.start, {});
+  const vt = ctx.vortag || null;
+  const full = planWeek(st, w, w.start, vt ? { vortag: vt } : {});
   // Heute schon trainiert (irgendeine Aktivität von heute): Der Tag gilt als begonnen und bleibt, wie er gespeichert ist – neu geplant
   // wird erst ab morgen (14.12.2026, Ollis Regel „nie rückwirkend“). Was heute noch offen ist, bleibt im Plan von heute stehen.
-  const cut = todayDone && Array.isArray((st.dayPlan || {})[today]) ? addD(today, 1) : today;
+  // Auch wenn die App heute erst nach dem Training zum ersten Mal geöffnet wird (kein gespeicherter Tag, 27.12.2026) – sonst fehlte die Fahrt für morgen.
+  const cut = todayDone ? addD(today, 1) : today;
   const keysAll = keyList(w, st);
-  const remaining = keysAll.slice(); let pastHard = []; const missed = []; let longDone = false; let doneKeys = 0;
+  const remaining = keysAll.slice(); let pastHard = []; let pastT = []; const pastLr = []; const missed = []; let longDone = false; let doneKeys = 0;
   // Was vorbei ist, bleibt so, wie es an dem Tag geplant war (st.dayPlan, von der App gespeichert). Vorher wurden vergangene Tage aus
   // einem Plan „wie am Montag“ neu berechnet – änderte sich eine Eingabe, änderte sich die Vergangenheit (Fehler bis 13.12.2026).
   const frozen = st.dayPlan || {};
@@ -1931,6 +1998,9 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
     const as = (acts || []).filter(a => a.date === d.date);
     const bikeMin = as.filter(a => a.sport === 'rad').reduce((s, a) => s + (+a.dur || 0) / 60, 0);
     if (as.some(a => (a.IF && a.IF >= .85) || (+a.tss || 0) >= 150 || (+a.dur || 0) >= 3 * 3600)) pastHard.push(d.d);
+    const inf = dayInfo(d.date, today, acts, d.sessions);
+    if (as.length && inf.t) pastT.push(d.d);                         // Vortag zu lang oder mit Kraft: am Folgetag kein Test
+    if (inf.lrun && as.length) { if (d.sessions.some(x => x.sport === 'lauf' && (x.type === 'long' || x.lrun))) pastLr.push(d.d); else if (!pastHard.includes(d.d)) pastHard.push(d.d); }   // langer Lauf: am Folgetag keine Schlüsseleinheit; ungeplant zählt er wie ein harter Tag
     const isToday = d.date === today;   // begonnener Tag: Geplantes gilt als eingeplant, nicht als verpasst
     d.sessions.forEach(s => {
       if (s.sport !== 'rad') return;
@@ -1956,15 +2026,24 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
     const as = (acts || []).filter(a => a.date === d.date), tss = Math.round(as.reduce((t, a) => t + (+a.tss || 0), 0)), IF = Math.max(0, ...as.map(a => +a.IF || 0));
     reasons.push({ id: 'hard:' + d.date, d: d.d, old: d.date < at, txt: `${DOWL[d.d]} war deutlich härter als geplant (${tss} TSS${IF ? ', IF ' + IF.toFixed(2).replace('.', ',') : ''}).` });
   });
+  /* Morgen Test, aber am Tag davor mehr als 45 min oder Kraft: Vorschlag, den Test zu verlegen */
+  const tD = pastDays.filter(d => d.date === addD(cut, -1) && pastT.includes(d.d) && !pastHard.includes(d.d))[0], tN = Array.isArray(frozen[cut]) && frozen[cut].some(x => x.type === 'ftp');
+  const tR = tD && tN ? { id: 'vt:' + tD.date, txt: `Am ${DOWL[tD.d]} waren es ${dayInfo(tD.date, today, acts, tD.sessions).min} min${(acts || []).some(a => a.date === tD.date && a.sport === 'kraft') ? ' und Kraft' : ''}. Vor einem Test sind höchstens 45 min locker vorgesehen.` } : null;
+  if (tR) reasons.push(tR);
   // Der Check-in gilt für heute. Ist heute schon trainiert, wird erst ab morgen geplant – dafür zählt er nicht (Fehler bis 16.12.2026: er strich die Schlüsseleinheit von morgen)
   const ciR = ctx.noQToday && cut === today ? { id: 'ci:' + today + ':' + (ctx.sickToday ? 'sick' : ctx.painToday ? 'pain' : 'bad'), txt: ctx.sickToday ? 'Du hast dich heute krank gemeldet.' : ctx.painToday ? 'Du hast heute Schmerzen gemeldet.' : 'Dein Check-in heute ist schlecht (Beine ≤ 2 oder zwei Werte ≤ 2).' } : null;
   const fatR = ctx.fatigueUntil ? { id: 'fat:' + ctx.fatigueWhy + ':' + today, txt: ctx.fatigueWhy === 'checkin' ? 'Drei schlechte Check-ins in den letzten vier Tagen.' : `Deine Form liegt bei ${Math.round(ctx.tsb)} (hohe Ermüdung), ohne unauffälligen Check-in heute.` } : null;
   if (ciR) reasons.push(ciR); if (fatR) reasons.push(fatR);
+  /* Sonntag erst nach dem Planen eingetroffen (z. B. verspäteter Abgleich): wie jeder andere Grund nur mit Zustimmung */
+  const vtR = vt && cut === w.start && (vt.q || (vt.t && keysAll.includes('ftp'))) ? { id: 'vor:' + vt.date, txt: vt.q ? `${DOWL[(pD(vt.date).getDay() + 6) % 7]} war hart oder lang – am Tag danach keine Schlüsseleinheit.` : `Am ${DOWL[(pD(vt.date).getDay() + 6) % 7]} waren es ${vt.min} min${vt.kraft ? ' und Kraft' : ''}. Vor einem Test sind höchstens 45 min locker vorgesehen.` } : null;
+  if (vtR) reasons.push(vtR);
   const used = r => !!r && (dec && dec[r.id] === 0 ? false : !stored || (dec ? dec[r.id] === 1 : !!r.old));
   ctx = Object.assign({}, ctx);
   if (!used(ciR)) { delete ctx.noQToday; delete ctx.sickToday; delete ctx.painToday; }
+  if (vtR && !used(vtR)) delete ctx.vortag;
   if (!used(fatR)) { delete ctx.fatigueUntil; delete ctx.lightUntil; delete ctx.fatigueWhy; delete ctx.tsb; }
   missed.filter(m => !used(m.r)).forEach(m => { const i = remaining.indexOf(m.type); if (i >= 0) remaining.splice(i, 1); });   // nicht nachholen
+  if (tR && !used(tR)) pastT = pastT.filter(x => x !== tD.d);
   pastHard = pastHard.filter(dd => { const r = reasons.find(x => x.d === dd); return !r || used(r); });
   // Keine Trainingsschulden: geplante Schlüsseleinheiten zuerst, Verpasstes nur, wenn es zusätzlich mit genug Erholung passt.
   // Fällt eine weg, dann die verpasste (der Planer streicht bei Platzmangel die hintere). Die lange Fahrt wird nie dafür geopfert. Trainerpraxis.
@@ -1984,7 +2063,7 @@ function planCurrentWeek(st, w, today, ctx, acts, todayDone) {
   const pastLongRun = pastDays.some(d => d.sessions.some(x => x.sport === 'lauf' && x.type === 'long'));
   const pastRest = pastDays.filter(d => !d.event && d.sessions.length <= 1 && !d.sessions.some(x => x.sport === 'rad' || x.sport === 'event' || (x.sport === 'lauf' && x.type === 'long'))).length;   // vergangene Ruhetage: ohne Rad, höchstens Kraft oder ein kurzer Lauf
   const keepRest = frozen['v:' + w.start] ? full.days.filter(d => d.date >= today && Array.isArray(frozen[d.date]) && frozen[d.date].length <= 1 && !frozen[d.date].some(x => x.sport === 'rad' || x.sport === 'event' || (x.sport === 'lauf' && x.type === 'long'))).map(d => d.date) : [];
-  const res = planWeek(st, w, cut, Object.assign({}, ctx, { keysOverride: remaining, pastHard, longDone, doneMin, restPlan, longPrev, pastRuns, pastKraft, pastRest, keepRest, pastLongRun, prevPlan: restDays.every(dt => Array.isArray(frozen[dt])) ? Object.fromEntries(restDays.map(dt => [dt, frozen[dt]])) : null }));
+  const res = planWeek(st, w, cut, Object.assign({}, ctx, { keysOverride: remaining, pastHard, pastT, pastLr, longDone, doneMin, restPlan, longPrev, pastRuns, pastKraft, pastRest, keepRest, pastLongRun, prevPlan: restDays.every(dt => Array.isArray(frozen[dt])) ? Object.fromEntries(restDays.map(dt => [dt, frozen[dt]])) : null }));
   if (doneMin != null && w.target * 60 - doneMin > 0) res.doneMin = Math.round(doneMin);
   res.baseNotes = res.notes.slice();
   // Die restlichen Tage der laufenden Woche bleiben IMMER, wie sie gespeichert sind (16.12.2026; seit 13.12.2026 schon ohne Anlass). Neu geplant
@@ -2164,6 +2243,51 @@ function applySubs(weeks, st) {
     d.sessions[i] = n;
   }));
 }
+/* Bezug der Umfangssteigerung herleiten, wenn der gespeicherte nicht bestätigt ist (hoursFix !== hoursDate; Fehler bis 25.12.2026: Das Datum ging bei
+   jedem Neuladen verloren und wurde auf „heute“ gesetzt, der Umfang stieg nie). Jüngste abgeschlossene Belastungswoche mit mindestens 85 % des
+   gut vertragenen Umfangs; dieselben Aktivitäten ergeben auf jedem Gerät dasselbe Ergebnis. */
+function anchorFrom(st, acts, today) {
+  const p = st.profile, cur = +p.currentHours || 8, m0 = monday(today), keep = { date: p.hoursDate || today, hours: cur };
+  const ev = d => (st.goals || []).some(g => g.start && d >= g.start && d <= (g.end || g.start));
+  for (let i = 1; i <= 6; i++) {
+    const ws = addD(m0, -7 * i); if (/^Entlastungswoche/.test(String((st.planLog || {})[ws] || ''))) continue;
+    const h = (acts || []).filter(a => a.sport === 'rad' && a.date >= ws && a.date < addD(ws, 7) && !ev(a.date) && planUse(a)).reduce((t, a) => t + (+a.dur || 0), 0) / 3600;
+    if (h >= .85 * cur) return { date: ws, hours: Math.max(cur, Math.floor(Math.min(h, cur * 1.6) * 4) / 4) };
+  }
+  return keep;
+}
+/* Selbstprüfung (27.12.2026, Ollis Auftrag: nie wieder unbemerkt mit fehlerhaftem Plan trainieren). Prüft den FERTIGEN Plan unabhängig von der
+   Planung gegen die festen Regeln. Geprüft werden alle künftigen Wochen; die laufende nur, wenn du sie nicht selbst geändert hast. Neue harte
+   Regel = neue Zeile hier und in tests/. Liefert { n: geprüfte Tage, bad: [Klartext] }. */
+function checkPlan(plan, st, today, acts) {
+  const bad = [], add = (d, t) => bad.push(`${DOW[(pD(d).getDay() + 6) % 7]} ${+d.slice(8)}.${+d.slice(5, 7)}.: ${t}`), p = st.profile || {}, dp = st.dayPlan || {};
+  if (!plan || !plan.weeks || !plan.weeks.length) return { n: 0, bad: ['Es gibt keinen Plan.'] };
+  if (p.hoursDate && p.hoursFix !== p.hoursDate && (!acts || acts.length || !Object.keys(st.planLog || {}).length)) bad.push('Der Bezug für die Umfangssteigerung ist nicht gesichert.');
+  const isK = s => s.sport === 'rad' && !s.fixedT && s.type !== 'opener' && (!!s.key || s.type === 'ftp'), isL = s => !!s.longRide, isR = s => s.sport === 'lauf' && (s.type === 'long' || !!s.lrun), use = planUse;
+  let n = 0; acts = (acts || []).map(a => normAct(a, st)).filter(use);
+  plan.weeks.forEach((wp, wi) => {
+    const ws = wp.week.start, cur = ws <= today && today <= addD(ws, 6), dec = dp['dec:' + ws] || {};
+    const own = cur && ((wp.notes || []).some(x => /deine Entscheidung\.$/.test(x)) || Object.keys(dec).some(k => dec[k] === 0) || wp.days.some(d => d.ex || (st.subs || {})[d.date]) || (wp.pending || []).length);
+    if (cur && wp.newLogic) return;                                  // Woche stammt noch aus der alten Logik; die App bietet die neue an
+    if (!(wp.week.target >= 0) || !isFinite(wp.totals.bike)) bad.push(`Woche ab ${ws}: Umfang nicht berechenbar.`);
+    wp.days.forEach((d, i) => {
+      if (d.date < today || own) return; n++;
+      const S = d.sessions, has = f => S.some(f), K = has(isK), vi = i ? wp.days[i - 1] : null;
+      const V = vi ? dayInfo(vi.date, today, acts, vi.sessions) : (plan.vts || [])[wi] || null;
+      S.forEach(s => { if (s.sport !== 'event' && !(s.min > 0 && isFinite(s.tss))) add(d.date, `„${s.title}“ hat keine gültige Dauer oder Belastung`); });
+      if (d.rest && S.length) add(d.date, 'Training am Ruhetag');
+      if (K && V && V.date >= today && V.q) add(d.date, 'Schlüsseleinheit direkt nach hartem oder langem Tag');
+      if (K && !i && V && V.date < today && V.q && !cur) add(d.date, 'Schlüsseleinheit direkt nach hartem oder langem Tag');
+      if (has(s => s.type === 'ftp') && V && V.date >= today && V.t) add(d.date, 'Test, obwohl am Vortag mehr als 45 min oder Kraft stehen');
+      if (S.filter(isK).length > 1) add(d.date, 'zwei Schlüsseleinheiten an einem Tag');
+      if (has(s => s.sport === 'kraft') && (K || has(isL))) add(d.date, 'Kraft am Tag einer Schlüsseleinheit oder langen Ausfahrt');
+      if (has(isR) && S.length > 1) add(d.date, 'langer Lauf nicht allein am Tag');
+      if (has(s => s.commute) && has(s => s.sport === 'lauf')) add(d.date, 'Pendeln mit dem Rad und Lauf am selben Tag');
+      (d.slots || []).forEach(q => { const m = S.filter(s => s.slotId === q.id && !s.fixedT).reduce((t, s) => t + (+s.min || 0), 0); if (m > q.max) add(d.date, `${m} min geplant, Zeitfenster nur ${q.max} min`); });
+    });
+  });
+  return { n, bad: [...new Set(bad)] };
+}
 function formOn(plan, date) { const p = plan.proj.series.find(x => x.date === date); return p ? p.tsb : null; }
 /* Zusätzliche Aktivität, bei der du „Plan nicht ändern“ gewählt hast (keepPlan), oder deren Entscheidung noch offen ist (ask):
    Sie zählt für Fitness, Wochensummen und Auswertung, aber nicht für die Planung. */
@@ -2283,7 +2407,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { anchorFrom, checkPlan, dayInfo, wkNo, moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2744,12 +2868,12 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '25.12.2026';
+const APP_VERSION = '27.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 
 /* ---------- Laden & Speichern ---------- */
 const plain = x => x == null ? x : JSON.parse(JSON.stringify(x));   // Daten aus der Datenbank sind schreibgeschützt (eingefroren) – immer als Kopie übernehmen
-function merge(base, x) { if (!x || typeof x !== 'object') return base; for (const k of Object.keys(base)) { if (x[k] === undefined) continue; if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && Object.keys(base[k]).length) base[k] = merge(base[k], x[k]); else base[k] = x[k]; } if (x.planLog) base.planLog = x.planLog; if (x.ts && typeof x.ts === 'object') base.ts = x.ts; if (x.ts0) base.ts0 = x.ts0; return base; }
+function merge(base, x) { if (!x || typeof x !== 'object') return base; for (const k of Object.keys(base)) { if (x[k] === undefined) continue; if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k]) && Object.keys(base[k]).length) base[k] = merge(base[k], x[k]); else base[k] = x[k]; } for (const k of Object.keys(x)) if (!(k in base) && x[k] !== undefined) base[k] = x[k]; /* unbekannte Felder behalten: bis 25.12.2026 verschwanden sie bei jedem Laden (u. a. profile.hoursDate – der Umfang stieg nie) */ if (x.planLog) base.planLog = x.planLog; if (x.ts && typeof x.ts === 'object') base.ts = x.ts; if (x.ts0) base.ts0 = x.ts0; return base; }
 /* ---------- Feldweiser Abgleich (12.12.2026) ----------
    Vorher galt für alle Einstellungen zusammen „neuerer Stand gewinnt“ (S.updated). Ein Gerät mit altem Stand, das vor dem
    ersten Abgleich irgendetwas speicherte (z. B. Startwerte aus intervals.icu), war dadurch „neuer“ und überschrieb Check-ins,
@@ -2990,20 +3114,30 @@ async function saveChat() {
   try { await db.doc(COL + '/chat').set({ msgs: JSON.parse(JSON.stringify(CHAT)) }); } catch (e) { }
 }
 /* ---------- Planung ---------- */
+/* Selbstprüfung nach jedem Planen (27.12.2026, Ollis Auftrag): E.checkPlan prüft den fertigen Plan gegen die festen Regeln, die Woche zeigt das Ergebnis. */
+let CHECK = null;
+function checkCard() {
+  if (!CHECK || !CHECK.bad.length) return '';
+  return `<div class="card warnsync" role="alert" id="plancheck"><strong>Achtung: Der Plan verletzt eigene Regeln</strong><p class="small">Bitte nicht danach trainieren, bis das geklärt ist – das ist ein Fehler der App, nicht deiner.</p>
+    <ul class="small">${CHECK.bad.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}${CHECK.bad.length > 6 ? `<li>… und ${CHECK.bad.length - 6} weitere</li>` : ''}</ul></div>`;
+}
+const checkLine = () => CHECK && !CHECK.bad.length && CHECK.n ? `<p class="small mut" id="plancheck">✓ Selbstprüfung: ${CHECK.n} geplante Tage, keine Regel verletzt.</p>` : '';
 function replan() {
   if (PEND || AVD) return;   // offene Rückfrage oder Verfügbarkeit in Bearbeitung: Plan bleibt beim bestätigten Stand
   applyFix();
   stampChanges();     // eigene Änderungen bekommen jetzt ihren Zeitstempel; was replan selbst schreibt, nicht
   // Bezugsdatum für „Aktuell Stunden/Woche“: ab hier wächst der Umfang Belastungswoche für Belastungswoche
-  if (S.setupDone && !S.profile.hoursDate && canAuto()) { S.profile.hoursDate = today; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
+  // hoursFix = bestätigtes Bezugsdatum: weicht es ab (Altbestand, Gerät mit alter Version), wird der Bezug aus den gefahrenen Wochen hergeleitet
+  if (S.setupDone && canAuto() && (!S.profile.hoursDate || (S.profile.hoursFix !== S.profile.hoursDate && (ACTS.length || !Object.keys(S.planLog || {}).length)))) { /* ohne geladene Aktivitäten nichts bestätigen */ const an = E.anchorFrom(S, ACTS, today); S.profile.hoursDate = S.profile.hoursFix = an.date; S.profile.currentHours = an.hours; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } }
   try { PLAN = E.planAll(FRESH ? Object.assign({}, S, { dayPlanFresh: true }) : S, today, ACTS); } catch (e) { console.error(e); PLAN = null; }
   // Letzte Belastungswoche nicht vertragen: neuer, niedrigerer Bezug wird übernommen (sichtbar unter „Aktuell Stunden/Woche“)
   if (PLAN && PLAN.reanchor && canAuto() && (S.profile.hoursDate !== PLAN.reanchor.date || +S.profile.currentHours !== PLAN.reanchor.hours)) {
-    S.profile.hoursDate = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; stampChanges(); S.updated = new Date().toISOString();
+    S.profile.hoursDate = S.profile.hoursFix = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; stampChanges(); S.updated = new Date().toISOString();
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
     if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700); }
   }
   keepDays(); logWeek(); rebase(); calcOffer();
+  try { CHECK = PLAN && S.setupDone && canAuto() ? E.checkPlan(PLAN, S, today, ACTS) : null; } catch (e) { console.error(e); CHECK = { n: 0, bad: ['Die Selbstprüfung ist abgebrochen.'] }; }
   try { navBadge(); } catch (e) { }
   const ng = (S.goals || []).filter(g => (g.end || g.start) >= today).sort((a, b) => a.start < b.start ? -1 : 1);
   const a = ng.find(g => g.prio === 'A') || ng[0];
@@ -3215,8 +3349,8 @@ function viewWeek() {
   wi = Math.max(0, Math.min(wi, PLAN.weeks.length - 1));
   const ni = nextPreviewIdx();
   const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
-  return unsynced + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
-    + (ni >= 0 ? `<section class="nextwk" id="kommendeWoche" aria-label="Kommende Woche">${weekBlock(ni, { preview: true })}</section>` : '');
+  return unsynced + checkCard() + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
+    + (ni >= 0 ? `<section class="nextwk" id="kommendeWoche" aria-label="Kommende Woche">${weekBlock(ni, { preview: true })}</section>` : '') + checkLine();
 }
 function weekBlock(i, o) {
   const pv = !!o.preview;
@@ -3724,9 +3858,9 @@ function viewSeason() {
 function planRulesHtml() {
   const R = E.REF, q = t => esc(t);
   return `<ol class="refs rules">
-    <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt den „gut vertragenen Umfang“ unter Einstellungen an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
+    <li><strong>Saison rückwärts vom A-Ziel:</strong> Grundlage → Aufbau → Spezifisch → Taper. Die Phasen stehen fest vor dem Rennen (Taper 1 Woche, Spezifisch 3, Aufbau 8, davor Grundlage), ebenso der 3:1-Rhythmus (drei Belastungswochen, eine Entlastungswoche mit −40 %; die Woche vor der spezifischen Phase ist eine Entlastungswoche). Die Radstunden steigen von Belastungswoche zu Belastungswoche (Grundlage +5 %, Aufbau +3 %) bis zu deinem Maximum – Bezug ist immer die letzte Belastungswoche, nie die Entlastungswoche. Gesteigert wird nur auf das, was du wirklich gefahren bist: Lag eine Belastungswoche unter 80 % ihres Ziels (Urlaub, krank, wenig Zeit), bleibt das Ziel danach stehen; der lange Lauf wird nur länger, wenn der letzte stattgefunden hat. Fährst du zwei Belastungswochen deutlich weniger als geplant (unter 85 %), setzt die App bis zu 20 % niedriger neu an und passt den „gut vertragenen Umfang“ unter Einstellungen an. <span class="mut">${q(R.praxis)}</span> Taper: ${q(R.taper)}</li>
     <li><strong>Wochenziel = Radstunden.</strong> Läufe und Kraft kommen obendrauf, sie ersetzen keinen Radumfang. Deine Zeitfenster sind eine Obergrenze: Die App füllt nicht auf, was keinen sinnvollen Reiz bringt, und meldet, wo mehr Zeit nötig wäre – als <strong>Empfehlung</strong> oder, wenn die lange Ausfahrt schon die zweite Woche in Folge fehlt, als <strong>Muss</strong> (Trainerpraxis: einmal ausfallen ist unkritisch, auf Dauer bremst es die Ausdauer). Auf der Rolle plant sie bis zu deinem Rollen-Maximum. Fällt eine Krafteinheit aus, wird sie nicht auf Kosten des Radumfangs nachgeholt.</li>
-    <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen zwei Schlüsseleinheiten, der Tag davor locker (höchstens 75 min, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Bei knapper Zeit darf die Schlüsseleinheit direkt vor der langen Fahrt liegen; der Wochenhinweis sagt das dann. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
+    <li><strong>Schritt 1 – Schlüsseleinheiten zuerst.</strong> Grundlagenphase: eine pro Woche im Wechsel Sweet Spot, Schwelle 4×8, Tempo. Aufbau: zwei – VO2max (30/15 bzw. 5×4) und Schwelle (4×8 bzw. 2×20). Spezifisch: VO2max-Erhaltung und Renntempo. <strong>Höchstens zwei harte Reize pro Woche:</strong> Ist die lange Fahrt selbst hart (späte Intervalle oder Renntempo – im Aufbau jede zweite Belastungswoche, spezifisch jede), plant die App nur eine weitere Schlüsseleinheit; im Aufbau abwechselnd VO2max 30/15 und 4×8. Im Winter auf Wunsch VO2max-Schwerpunkt. Mindestens 48 h zwischen zwei Schlüsseleinheiten, der Tag davor locker (höchstens 2 h, vor Tests höchstens 45 min), nie am Tag nach der langen Fahrt. Das gilt auch über den Wochenwechsel: Der Sonntag zählt für den Montag mit. Bei knapper Zeit darf die Schlüsseleinheit direkt vor der langen Fahrt liegen; der Wochenhinweis sagt das dann. Liegt die Schlüsseleinheit auf dem Heimweg eines Pendeltags, wird sie unterwegs gefahren (ggf. mit Umweg) – danach keine Rolle. <span class="mut">${q(R.micro)} ${q(R.r3015)} ${q(R.s48)} ${q(R.tid)}</span></li>
     <li><strong>Schritt 2 – lange Ausfahrt</strong> an dem Tag mit dem längsten Zeitfenster draußen (egal welcher Wochentag; Abstand zu den Schlüsseleinheiten geht vor), im Aufbau und spezifisch mit späten Intervallen oder Renntempo, auf Wunsch Back-to-Back. <span class="mut">${q(R.dura)} ${q(R.dura2)}</span></li>
     <li><strong>Schritt 3 – der Rest der Woche als Ganzes:</strong> Für die besten Platzierungen von Schlüsseleinheiten und langer Fahrt rechnet die App jeweils die ganze Woche durch – jeder Tag mit seinen Möglichkeiten (frei, mit dem Rad pendeln, Ausfahrt oder Rolle, Kraft, Lauf, Koppel, am Autotag morgens und abends je eine Einheit) – und nimmt die Woche, die die Ziele in dieser Rangfolge am besten erfüllt: <strong>Radumfang bis zum Wochenziel</strong> → <strong>langer Lauf</strong> (er hat Vorrang vor bis zu 2 h Rad) → <strong>Ruhetag</strong> → <strong>Kraft</strong> → <strong>kurzer Lauf</strong>. Über dem Wochenziel füllt sie nicht auf. Was fehlt, steht mit Grund in den Hinweisen. <span class="mut">${q(R.praxis)}</span></li>
     <li><strong>Was vorbei ist, bleibt:</strong> Vergangene Tage ändern sich nie. Hast du heute schon trainiert, bleibt auch heute, wie es geplant war – eine Änderung (z. B. der Verfügbarkeit) plant erst ab morgen neu und rechnet das heute Gefahrene mit.</li>
@@ -4286,7 +4420,7 @@ function viewSettings() {
   ${availTab === 'std' ? fWeek() : wk(W[availTab], availTab)}
   <p class="note">Rad-Vorlieben (Rolle, Rhythmus), Laufen &amp; Kraft und eine feste Obergrenze für den Wochenumfang stehen unter <a href="#einstellungen">Einstellungen</a>.</p></div>`;
 }
-function setPath(path, val) { if (path === 'profile.currentHours' && +val !== +S.profile.currentHours) S.profile.hoursDate = today; /* nur bei echter Änderung neu ansetzen */ const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
+function setPath(path, val) { if (path === 'profile.currentHours' && +val !== +S.profile.currentHours) S.profile.hoursDate = S.profile.hoursFix = today; /* nur bei echter Änderung neu ansetzen */ const ks = path.split('.'); let o = S; for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null) o[ks[i]] = ks[i] === 'cm' ? cmDefault() : {}; o = o[ks[i]]; } o[ks[ks.length - 1]] = val; }
 function cmDefault() { return { hin: +S.commute.oneWayMin || 45, heim: +S.commute.oneWayMin || 45, leave: S.commute.leave || '07:00', back: S.commute.back || '16:30', quality: S.commute.heimQuality !== false }; }
 function baseArr(b) { return !b || b === 'days' ? S.days : getPath(b); }
 function getPath(path) { return path.split('.').reduce((o, k) => o == null ? o : o[k], S); }
@@ -4856,7 +4990,7 @@ Grundsätze:
 - Der Check-in hat Vorrang vor der Form (Saw et al. 2016): Bei gutem Check-in ist eine Form unter −30 nur ein Hinweis; −30 ist eine Faustregel. Verpasste Schlüsseleinheiten nicht um jeden Preis nachholen – Trainingsschulden gibt es nicht. Höchstens zwei harte Reize pro Woche; eine lange Fahrt mit späten Intervallen oder Renntempo zählt als harter Reiz.
 - Weise von dir aus auf Risiken hin: Übertraining (Form/TSB lange unter −30, schlechte Check-ins mehrere Tage), Schlafmangel, zu wenig Energie und Kohlenhydrate bei langen Fahrten, Schmerzen.
 - Keine Diagnosen. Bei Schmerzen, Fieber, Brustschmerz, Schwindel oder anhaltenden Beschwerden: Training pausieren und ärztlich abklären lassen.
-- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 75 min, vor Test ≤ 45 min ohne Pendeln), pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, langer Lauf allein am Tag und nie am Tag vor Schlüsseleinheit oder Test (am Tag vor der langen Fahrt nur nachrangig), lange Ausfahrt und langer Lauf lassen sich unter „Tag anpassen“ auf einen Tag festlegen oder mit dem Nachbartag tauschen (z. B. Sa/So wegen Wetter), Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
+- Die App plant nach festen Regeln: zuerst Schlüsseltage (Schlüsseleinheit, Test, lange Fahrt), mind. 48 h zwischen zwei Schlüsseleinheiten (Schlüsseleinheit direkt vor der langen Fahrt nur bei knapper Zeit, nie danach), Tag davor locker (≤ 2 h, vor Test ≤ 45 min ohne Pendeln), auch über den Wochenwechsel, pro Tag eine Einheit (Ausnahmen: Pendeltag morgens/abends, Koppellauf erst Laufen dann Rad, Kraft mit höchstens einer kurzen lockeren Einheit – Kraft nie an/vor Schlüsseleinheit, Test, langer Fahrt oder an Pendeltagen), keine Schlüsseleinheit am Tag nach der langen Fahrt, langer Lauf allein am Tag und nie am Tag vor Schlüsseleinheit oder Test (am Tag vor der langen Fahrt nur nachrangig), lange Ausfahrt und langer Lauf lassen sich unter „Tag anpassen“ auf einen Tag festlegen oder mit dem Nachbartag tauschen (z. B. Sa/So wegen Wetter), Verfügbarkeit ist eine Obergrenze – kein künstliches Auffüllen. Umgekehrt meldet die App, wo mehr Zeit nötig wäre (Mindestlänge der langen Fahrt je Phase, Wochenziel); ein Heimweg kann flexibel verlängert werden (Umweg oder Rolle). Verpasste Schlüsseleinheiten holt die App nur nach, wenn es mit Erholung vereinbar ist. In der laufenden Woche ändert sie nichts von selbst: Bei schlechtem Check-in, Ermüdung, verpasster Schlüsseleinheit oder deutlich härterem Tag zeigt sie einen Vorschlag, den der Athlet annimmt oder ablehnt. Eigene Termine des Athleten (Social-Ride/-Run, Leistungstest; typ „termin“) sind fest: harte zählen als Schlüsseleinheit, vor einem Test bleibt der Vortag locker. Die App zeigt außerdem automatisch Hinweise zu Handlungsbedarf (morgen Test/Schlüsseltag, Ermüdung, schlechte Check-ins, verpasste Einheiten, fehlende Zeit).
 - Ändern kannst du nichts direkt. Für Änderungen rufe das Werkzeug aenderung_vorschlagen auf; der Athlet bestätigt per Knopf. Behaupte nie, etwas sei schon geändert. Schlage nur vor, was wirklich hilft – lieber eine gezielte Änderung als viele.
 - Hol dir Daten mit den Werkzeugen, bevor du über Aktivitäten, Fitness oder Wochen urteilst, und sag nur „ich habe abgefragt“, wenn du das Werkzeug in dieser Antwort wirklich aufgerufen hast. Hochgeladene Dateien aus früheren Saisons findest du mit aktivitaeten und tage = 1000; Tests erkennst du an Dateinamen wie „FTP“ oder „Test“ und an den Bestleistungen (FTP ≈ 95 % der besten 20 min).
 - FTP: Maßgeblich ist ftpReferenz (letzter Test). Bestleistungen aus dem Training zählen nur, wenn der Athlet sie als Bestwert übernommen hat oder sie aus einem Test stammen (ftpAusTrainingBestaetigt). offeneBestwerte hat er noch nicht entschieden. CP und W′ sind für Rolle und draußen getrennt berechnet. Harte Abschnitte jeder Fahrt (Dauer, Watt, Puls) liefert aktivitaeten unter hardeAbschnitte. Nenne nie eine FTP-Schätzung aus Grundlagenfahrten; die liegt zwangsläufig zu niedrig. Eine niedrigere FTP nur nach einem neuen Test.
