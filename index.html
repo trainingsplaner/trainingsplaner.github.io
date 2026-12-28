@@ -2664,7 +2664,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 })(this);
 
 </script>
-<script>window.TP_STANDALONE = true; window.TP_CONFIG = {"googleClientId": "597850772092-r914vcq66c5f3qgr0nju96ebr60vlttm.apps.googleusercontent.com"};</script>
+<script>window.TP_STANDALONE = true; window.TP_CONFIG = {"googleClientId": "597850772092-r914vcq66c5f3qgr0nju96ebr60vlttm.apps.googleusercontent.com", "googleRedirect": "https://trainingsplaner.github.io/"};</script>
 <script>
 /* TRAININGsPLAN(er) – Speicherorte für die eigenständige Version.
    Arbeitskopie liegt immer im Browser; der gewählte Speicherort hält eine Datei „trainingsplan-daten.json“ mit allen Daten.
@@ -2702,9 +2702,53 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     async stamp() { try { const fh = await this.h.getFileHandle(FILE); return (await fh.getFile()).lastModified; } catch (e) { return null; } }
   };
 
+  /* ---------- Google-Anmeldung ohne Antippen (28.12.2026 c, Ollis Wunsch) ----------
+     Das Zugriffsrecht gilt rund eine Stunde. Danach springt die App beim Öffnen/Zurückkehren kurz zu Google (prompt=none, zeigt nichts an) und kommt mit
+     neuem Recht zurück; die Adresse der App steht dafür beim Google-Projekt als Weiterleitungs-URI. Sicherungen:
+     – nur mit bekanntem Konto (tp-konto), und das neue Recht wird vor dem ersten Lesen gegen dieses Konto geprüft (sonst käme evtl. ein anderer Datenstand);
+     – nur, wenn Google gerade erreichbar ist (sonst stünde statt der App eine Fehlerseite da);
+     – nie in Schleife: jede Ablehnung und jedes Nicht-Zurückkommen legt eine Pause ein (tp-still), dann gilt wieder „nächste Berührung“. */
+  const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+  const STILL = 'tp-still', KONTO = 'tp-konto', TAG = 864e5;
+  const still = {
+    uri: () => { const u = (window.TP_CONFIG && window.TP_CONFIG.googleRedirect) || ''; return u && u === location.origin + '/' && window.top === window ? u : ''; },
+    fail(ms) { const t = lsGet(STILL) || {}, errs = (t.errs || 0) + 1; lsSet(STILL, { errs, until: Date.now() + (ms || (errs >= 3 ? 7 * TAG : 30 * 60000)) }); },
+    ok() { lsSet(STILL, null); },
+    /* Nach einer Anmeldung von Hand darf es wieder versucht werden – außer es hat schon dreimal hintereinander nicht geklappt oder kam nie zurück */
+    again() { const t = lsGet(STILL); if (t && !t.open && !t.lost && (t.errs || 0) < 3) lsSet(STILL, { errs: t.errs || 0 }); },
+    can() {
+      const t = lsGet(STILL) || {};
+      if (t.open) { if (Date.now() - t.open < 20000) return false; lsSet(STILL, { lost: true, errs: 3, until: Date.now() + 7 * TAG }); return false; }   // losgeschickt, nie zurückgekommen
+      return !!still.uri() && !(t.until > Date.now()) && navigator.onLine !== false && document.visibilityState !== 'hidden';
+    },
+    async go(a, frei) {                    // true = Seite wird gleich verlassen; frei() = gerade keine Eingabe offen
+      const who = lsGet(KONTO); if (still.just || !who || !who[a.id] || !still.can()) return false;
+      try { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 4000); await fetch('https://accounts.google.com/gsi/client', { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: ac.signal }); clearTimeout(t); } catch (e) { return false; }
+      if (document.visibilityState === 'hidden' || !frei() || !still.can()) return false;
+      const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+      lsSet(STILL, Object.assign(lsGet(STILL) || {}, { open: Date.now(), nonce, id: a.id, hash: location.hash }));
+      const q = { client_id: a.clientId(), redirect_uri: still.uri(), response_type: 'token', scope: a.scope, prompt: 'none', login_hint: who[a.id], state: nonce };
+      location.replace('https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(q).map(k => k + '=' + encodeURIComponent(q[k])).join('&'));
+      return true;
+    },
+    /* Rückkehr von Google: Antwort steht hinter dem # – sofort aus der Adresse nehmen und nur annehmen, wenn sie zu unserer Anfrage gehört */
+    back() {
+      const h = location.hash.slice(1); if (!/(^|&)state=/.test(h) || !/(^|&)(access_token|error)=/.test(h)) return;
+      const p = new URLSearchParams(h), t = lsGet(STILL) || {}, mine = !!t.open && !!t.nonce && t.nonce === p.get('state');
+      const to = mine && /^#[a-z]*$/i.test(t.hash || '') ? t.hash : ''; history.replaceState(null, '', location.pathname + location.search + to);
+      still.just = true;                   // in diesem Seitenaufruf nicht noch einmal
+      if (!mine) return;
+      const a = ADAPTERS[t.id], tok = p.get('access_token'), have = (p.get('scope') || '').split(' ');
+      lsSet(STILL, { errs: t.errs || 0 });
+      if (!a || !a.lsKey || !tok || (p.get('scope') && !a.scope.split(' ').every(x => have.includes(x)))) { still.fail(); return; }
+      lsSet(a.lsKey, [tok, Date.now() + ((+p.get('expires_in') || 3600) - 120) * 1000, 1]);   // 1 = Konto noch prüfen
+    }
+  };
+
   /* ---------- Google Drive (appDataFolder, nur für diese App sichtbar) ---------- */
   const gdrive = {
-    id: 'gdrive', name: 'Google Drive',
+    id: 'gdrive', name: 'Google Drive', lsKey: 'tp-gt', scope: 'https://www.googleapis.com/auth/drive.appdata',
     clientId: () => (window.TP_CONFIG && window.TP_CONFIG.googleClientId) || '',
     available() { return !!this.clientId(); },
     token: null, exp: 0, fileId: null, tc: null, gisP: null,
@@ -2713,28 +2757,43 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
       if (!this.gisP) this.gisP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => rej(new Error('Google-Anmeldung nicht erreichbar')); document.head.appendChild(s); });
       return this.gisP;
     },
-    getToken(prompt) {
+    getToken(prompt, neu) {
+      const who = neu ? null : (lsGet(KONTO) || {})[this.id];   // bekanntes Konto vorgeben: keine Kontoauswahl, kein versehentlich anderes Konto
       return new Promise((res, rej) => {
-        this.tc = google.accounts.oauth2.initTokenClient({
-          client_id: this.clientId(), scope: 'https://www.googleapis.com/auth/drive.appdata',
-          callback: r => { if (r && r.access_token) { this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gt', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
+        this.tc = google.accounts.oauth2.initTokenClient(Object.assign({
+          client_id: this.clientId(), scope: this.scope,
+          callback: r => {
+            if (!r || !r.access_token) { rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); return; }
+            if (this.scope.includes(' ') && !google.accounts.oauth2.hasGrantedAllScopes(r, ...this.scope.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst funktioniert die Claude-Synchronisation nicht')); return; }
+            this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; this.check = false; lsSet(this.lsKey, [this.token, this.exp]); still.again(); res();
+          },
           error_callback: e => rej(new Error((e && e.type) || 'Anmeldung abgebrochen'))
-        });
+        }, who ? { login_hint: who } : {}));
         this.tc.requestAccessToken({ prompt });
       });
     },
-    async connect() { await this.loadGis(); await this.getToken('consent'); return true; },
+    /* Konto merken (nur auf diesem Gerät) – Voraussetzung für die Anmeldung ohne Antippen */
+    async mail() { const r = await this.api('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)'); return ((await r.json()).user || {}).emailAddress || ''; },
+    async learn(neu) { const k = lsGet(KONTO) || {}; if ((k[this.id] || this.asked) && !neu) return; this.asked = true; try { const m = await this.mail(); if (m) { k[this.id] = m; lsSet(KONTO, k); } } catch (e) { } },
+    left() { this.load(); return this.token ? this.exp - Date.now() : 0; },
+    load() { if (this.token && Date.now() < this.exp) return; this.token = null; const t = lsGet(this.lsKey); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; this.check = !!t[2]; } },
+    async connect() { await this.loadGis(); await this.getToken('consent', true); this.fileId = null; await this.learn(true); return true; },
     async ready(interactive) {
-      if (!this.token) { try { const t = JSON.parse(localStorage.getItem('tp-gt') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
-      if (this.token && Date.now() < this.exp) return 'ok';
-      if (!interactive) return 'tap';            // Google verlangt für ein neues Zugriffstoken einen Tipp (kein Hintergrund-Abruf ohne Server)
+      this.load();
+      if (this.token && this.check) {              // still erneuert: erst sicherstellen, dass es dasselbe Konto ist
+        const m = await this.mail(), who = (lsGet(KONTO) || {})[this.id];
+        if (m && m === who) { this.check = false; lsSet(this.lsKey, [this.token, this.exp]); still.ok(); }
+        else { this.token = null; lsSet(this.lsKey, null); still.fail(7 * TAG); }
+      }
+      if (this.token) return 'ok';
+      if (!interactive) return 'tap';            // stille Erneuerung nicht möglich: die nächste Berührung meldet an
       await this.loadGis(); await this.getToken(''); return 'ok';
     },
     label() { return 'Google Drive'; },
     async api(url, opt) {
       const ac = new AbortController(); setTimeout(() => ac.abort(), 45000);   // hängende Verbindung (z. B. nach dem Aufwachen) nicht ewig abwarten
       const r = await fetch(url, Object.assign({ signal: ac.signal }, opt, { headers: Object.assign({ Authorization: 'Bearer ' + this.token }, (opt && opt.headers) || {}) }));
-      if (r.status === 401) { this.token = null; try { localStorage.removeItem('tp-gt'); } catch (e) { } throw Object.assign(new Error('Anmeldung abgelaufen'), { tap: true }); }
+      if (r.status === 401) { this.token = null; lsSet(this.lsKey, null); throw Object.assign(new Error('Anmeldung abgelaufen'), { tap: true }); }
       if (!r.ok) throw new Error('Google Drive: Fehler ' + r.status);
       return r;
     },
@@ -2764,24 +2823,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
   const SCOPE_C = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
   const gdrivec = Object.assign(Object.create(gdrive), {
     id: 'gdrivec', name: 'Google Drive mit Claude-Synchronisation',
-    token: null, exp: 0, fileId: null, cfId: null, cfTime: null,
-    getToken(prompt) {
-      return new Promise((res, rej) => {
-        this.tc = google.accounts.oauth2.initTokenClient({
-          client_id: this.clientId(), scope: SCOPE_C,
-          callback: r => { if (r && r.access_token) { if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE_C.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst funktioniert die Claude-Synchronisation nicht')); return; } this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gtc', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
-          error_callback: e => rej(new Error((e && e.type) || 'Anmeldung abgebrochen'))
-        });
-        this.tc.requestAccessToken({ prompt });
-      });
-    },
-    async connect() { await this.loadGis(); await this.getToken('select_account consent'); this.fileId = null; return true; },
-    async ready(interactive) {
-      if (!this.token) { try { const t = JSON.parse(localStorage.getItem('tp-gtc') || 'null'); if (t && t[1] > Date.now()) { this.token = t[0]; this.exp = t[1]; } } catch (e) { } }
-      if (this.token && Date.now() < this.exp) return 'ok';
-      if (!interactive) return 'tap';
-      await this.loadGis(); await this.getToken(''); return 'ok';
-    },
+    lsKey: 'tp-gtc', scope: SCOPE_C, token: null, exp: 0, check: false, fileId: null, cfId: null, cfTime: null,
+    async connect() { await this.loadGis(); await this.getToken('select_account consent', true); this.fileId = null; await this.learn(true); return true; },
     label() { return 'Google Drive + Claude'; },
     async find() {
       if (this.fileId) return this.fileId;
@@ -2823,6 +2866,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 
   const browser = { id: 'browser', name: 'Nur in diesem Browser', available: () => true, async connect() { return true; }, async ready() { return 'ok'; }, label: () => 'nur in diesem Browser', async read() { return null; }, async write() { }, async stamp() { return null; } };
   const ADAPTERS = { folder, gdrive, gdrivec, browser };
+  still.back();
 
   /* ---------- Steuerung ----------
      28.12.2026 (Ollis Wunsch): synchronisiert wird von selbst beim Öffnen (auch beim Zurückkehren), beim Schließen/Verlassen und kurz nach jeder
@@ -2845,7 +2889,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
         let st;
         authing = !!interactive;
         try { st = await (interactive ? limit(ad().ready(true)) : ad().ready(false)); }
-        catch (e) { if (my === run) { tapPaused = true; say('nicht synchronisiert', 'tap'); } return false; }
+        catch (e) { if (!interactive) throw e; if (my === run) { tapPaused = true; say('nicht synchronisiert', 'tap'); } return false; }
         finally { if (my === run) authing = false; }
         if (my !== run) return false;
         if (st === 'missing') { say('Speicherort nicht mehr verbunden – unter Einstellungen neu wählen', 'tap'); return false; }
@@ -2865,7 +2909,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
         if (wasDirty || dirty || !remote || app.needsWrite(remote)) { dirty = false; writing = true; await ad().write(app.localDoc()); writing = false; lastStamp = await ad().stamp(); }
         else lastStamp = stamp;
         lastSync = new Date(); cfgSet(Object.assign(cfgGet() || {}, { kind, lastSync: lastSync.toISOString() }));
-        done();
+        done(); if (ad().learn) ad().learn();
         if (!synced) { synced = true; if (app.synced) try { app.synced(); } catch (e) { } }
         return true;
       } catch (e) {
@@ -2877,11 +2921,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     }
     /* Beim Schließen, Wechseln der App oder Sperren des Bildschirms: offene Änderungen sofort senden, nicht erst nach der kurzen Sammelpause */
     function flush() { if (!kind || kind === 'browser' || !dirty) return; clearTimeout(timer); sync(false); }
+    /* Beim Öffnen/Zurückkehren: läuft das Google-Recht ab, ohne Antippen erneuern. true = die Seite springt gleich zu Google und zurück */
+    async function renew(min) {
+      const a = ad(), frei = () => !app.idle || app.idle(); if (!a || !a.lsKey || busy || a.left() > min * 60000 || !frei()) return false;
+      busy = true;                               // Offenes geht dabei nicht verloren: es liegt im Browser und wird nach der Rückkehr geschrieben
+      try { if (!await still.go(a, frei)) return false; leaving = true; say('wird synchronisiert …', 'busy'); await new Promise(r => setTimeout(r, 15000)); leaving = false; say('nicht synchronisiert', 'tap'); return false; }
+      finally { busy = false; again = false; }
+    }
     // Öffnen und Schließen auf allen Geräten: visibilitychange (Handy, Tab-Wechsel), pagehide/pageshow (Safari, Zurück-Taste), focus, online; dazu alle 30 s, solange sichtbar
     function watch() {
       if (watching) return; watching = true;
       const pull = () => { if (kind && kind !== 'browser' && !hidden()) sync(false); };
-      document.addEventListener('visibilitychange', () => { if (hidden()) flush(); else { tapPaused = false; pull(); } });
+      document.addEventListener('visibilitychange', () => { if (hidden()) flush(); else { tapPaused = false; if (kind && kind !== 'browser') renew(0).then(pull); } });
       window.addEventListener('pagehide', flush);
       window.addEventListener('pageshow', e => { if (e.persisted) pull(); });
       window.addEventListener('focus', pull);
@@ -2902,6 +2953,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
         kind = c.kind;
         if (kind === 'browser') { say('nur in diesem Browser gespeichert', 'none'); return true; }
         watch();
+        await renew(15);
         await sync(false);
         return true;
       },
@@ -2951,7 +3003,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '28.12.2026 b';
+const APP_VERSION = '28.12.2026 c';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 /* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
 function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
@@ -5300,7 +5352,7 @@ function initSA() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   window.addEventListener('focus', checkVersion);
   document.addEventListener('visibilitychange', icuWake); setTimeout(icuWake, 5000);
-  STORE = window.TPStore({ localDoc, applyRemote, needsWrite, synced: () => { route(true); setTimeout(icuWake, 500); }, status: (t, st) => { setSync(t); syncBtn(st === 'tap' || st === 'fail'); } });
+  STORE = window.TPStore({ idle: () => S.setupDone && !PEND && !AVD && !goalForm && !$('#dlg').classList.contains('open') && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || ''), localDoc, applyRemote, needsWrite, synced: () => { route(true); setTimeout(icuWake, 500); }, status: (t, st) => { setSync(t); syncBtn(st === 'tap' || st === 'fail'); } });
   if ('speechSynthesis' in window) {
     const upd = () => { const b = $('#ttsBtn'); if (b) b.textContent = ttsOn ? '■ Stopp' : '🔊 Vorlesen'; };
     tts = {
@@ -5323,7 +5375,7 @@ function viewStorageChoice() {
   const opt = (id, title, txt, why) => `<div class="card"><strong>${title}</strong><p class="small">${txt}</p>${av(id) ? `<button class="btn pri" data-act="storechoose" data-k="${id}">${title} wählen</button>` : `<p class="small mut">${why}</p>`}</div>`;
   return `<div class="form"><h1 style="font-size:clamp(30px,5vw,44px)">Wo sollen deine Daten liegen?</h1>
   <p class="mut">Die App arbeitet immer mit einer Kopie in diesem Browser. Zusätzlich speichert sie alles in einer Datei an dem Ort, den du hier wählst – so sind die Daten auf allen Geräten gleich und gehen nicht verloren, wenn der Browser gelöscht wird. Auf jedem weiteren Gerät wählst du einfach denselben Ort.</p>
-  ${opt('gdrive', 'Google Drive', 'Funktioniert auf iPhone, iPad und Computer. Die Daten liegen in deinem eigenen Google Drive, in einem versteckten Ordner, den nur diese App sieht. Synchronisiert wird beim Öffnen und Schließen von selbst; etwa stündlich verlangt Google dafür eine Berührung der App.', 'Noch nicht eingerichtet: Die App muss einmal bei Google registriert werden (Client-ID fehlt).')}
+  ${opt('gdrive', 'Google Drive', 'Funktioniert auf iPhone, iPad und Computer. Die Daten liegen in deinem eigenen Google Drive, in einem versteckten Ordner, den nur diese App sieht. Synchronisiert wird beim Öffnen und Schließen von selbst. Die Google-Anmeldung gilt etwa eine Stunde; danach erneuert die App sie beim Öffnen. Klappt das nicht, genügt eine Berührung.', 'Noch nicht eingerichtet: Die App muss einmal bei Google registriert werden (Client-ID fehlt).')}
   ${opt('gdrivec', 'Google Drive mit Claude-Synchronisation', 'Wie Google Drive, aber die Datei liegt sichtbar in deiner Ablage, damit die Claude-Fassung der App (mit Coach) dieselben Daten nutzt. Melde dich mit dem Google-Konto an, das auch in Claude verbunden ist. Google fragt zusätzlich nach Lesezugriff auf dein Drive – den braucht die App, um die Änderungen aus Claude zu sehen. Ein vorhandener Stand aus dem versteckten Ordner wird übernommen.', 'Noch nicht eingerichtet (Client-ID fehlt).')}
   ${opt('folder', 'Ordner auf diesem Computer', 'Ein lokaler Ordner oder ein synchronisierter Ordner von iCloud Drive, Google Drive, OneDrive oder Dropbox. Die Daten liegen dort als Datei „trainingsplan-daten.json“.', 'Hier nicht möglich: Ordner lassen sich nur in Chrome oder Edge am Computer wählen – nicht in Safari und nicht auf iPhone oder iPad.')}
   <div class="card"><strong>iCloud</strong><p class="small mut">Vorbereitet, aber noch nicht aktiv: Für iCloud braucht die App Apples CloudKit, und das setzt eine kostenpflichtige Mitgliedschaft im Apple-Entwicklerprogramm voraus.</p></div>
@@ -5501,7 +5553,7 @@ document.addEventListener('change', e => {
 function flash(el) { const l = el.closest('label'); if (!l) return; l.classList.add('ok'); setTimeout(() => l.classList.remove('ok'), 1200); }
 document.addEventListener('keydown', e => { if (e.target && e.target.id === 'chatIn' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); const v = e.target.value; e.target.value = ''; askCoach(v); return; } if (e.key === 'Escape') closeDlg(); if ($('#dlg').classList.contains('open')) return; if (location.hash === '#woche' || location.hash === '') { if (e.key === 'ArrowLeft' && e.target === document.body) { wi--; route(); } if (e.key === 'ArrowRight' && e.target === document.body) { wi++; route(); } } });
 window.addEventListener('hashchange', route);
-/* Google gibt im Browser ohne eigenen Server kein Zugriffsrecht im Hintergrund – nur nach einer Nutzeraktion. Deshalb startet die erste
+/* Google gibt im Browser ohne eigenen Server kein Zugriffsrecht im Hintergrund. Beim Öffnen erneuert store.js es per Weiterleitung (still); sonst startet die erste
    Berührung irgendwo in der App das Synchronisieren, sobald das Recht abgelaufen ist (es gilt danach rund eine Stunde, auch nach Neustart).
    28.12.2026: auch mitten in der Sitzung, vorher nur beim ersten Mal; nach einem abgebrochenen Anmeldefenster nur noch über den Knopf. */
 if (SA) document.addEventListener('click', e => { if (!STORE || !STORE.wantsTap()) return; if (e.target.closest && e.target.closest('[data-act=storesync],[data-act=storechoose],[data-act=storechange]')) return; STORE.syncNow(); }, true);
