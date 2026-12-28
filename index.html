@@ -41,12 +41,16 @@ nav{display:flex;gap:4px;max-width:1100px;margin:10px auto 0;overflow-x:auto}
 nav a{flex:0 0 auto;color:#c9ced3;text-decoration:none;padding:10px 14px;border-radius:8px 8px 0 0;font-weight:600;white-space:nowrap;min-height:44px;display:flex;align-items:center}
 nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
 #sync{font-size:12.5px;color:#9aa3ab}
-#sync.tap{color:#ffb38a;text-decoration:underline;cursor:pointer}
+#sync.open{color:#ffb38a}
+.syncrow{display:flex;align-items:center;gap:10px}
+#syncbtn{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:4px 0;padding:0 12px;border:0;border-radius:10px;background:var(--acc);color:#16191c;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
+#syncbtn[hidden]{display:none}#syncbtn::after{content:"";position:absolute;inset:-4px 0}#syncbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#syncbtn:focus-visible{outline-color:#fff}
 main{max-width:1100px;margin:0 auto;padding:18px max(4vw,14px) 60px}
 </style>
 <header>
   <svg class="hprof" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120V92l60-10 50 14 70-30 60 18 50-40 70 22 40-12 80 30 60-54 50 26 70-20 60 34 70-16 40 8 80-46 60 30 50-12 70 24 60-8 50 18v44z"/><path class="ln" d="M0 92l60-10 50 14 70-30 60 18 50-40 70 22 40-12 80 30 60-54 50 26 70-20 60 34 70-16 40 8 80-46 60 30 50-12 70 24 60-8 50 18"/></svg>
-  <div class="top"><div class="brandw"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M4 24l7-8 5 4 6-11 6 7v8z"/></svg><div><div class="brand">TRAININGs<b>PLAN(er)</b></div><div id="sync"></div></div></div><div id="next"></div></div>
+  <div class="top"><div class="brandw"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M4 24l7-8 5 4 6-11 6 7v8z"/></svg><div><div class="brand">TRAININGs<b>PLAN(er)</b></div><div class="syncrow"><div id="sync" role="status"></div><button id="syncbtn" type="button" data-act="storesync" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4M4 4v4h4M4 13a8 8 0 0 0 14.3 4M20 20v-4h-4"/></svg>Synchronisieren</button></div></div></div><div id="next"></div></div>
 </header>
 <nav id="nav" aria-label="Bereiche"><a href="#woche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 14h3"/></svg><span>Woche</span></a><a href="#kalender"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4z"/><path d="M4 9h16M9 9v11M15 9v11M4 14.5h16"/></svg><span>Kalender</span></a><a href="#verfuegbarkeit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span>Verfügbarkeit</span></a><a href="#coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></svg><span>Coach &amp; Analyse</span></a><a href="#saison"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l5-8 4 5 3-4 6 7z"/><path d="M15 6v6M15 6l3 1.2-3 1.2"/></svg><span>Saison</span></a><a href="#profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.6-6 7-6s6.2 2 7 6"/></svg><span>Athletisches Profil</span></a><a href="#bibliothek"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="M15.5 5l3.8-1 3 15.5-3.8 1z"/></svg><span>Bibliothek</span></a><a href="#einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span>Einstellungen</span></a></nav>
 
@@ -219,8 +223,6 @@ label.ok input,label.ok select{border-color:var(--run)!important;box-shadow:0 0 
 .libt{gap:6px 10px}.libt h3{flex:1 1 9em;min-width:0;margin:0}.libt .lv{flex:0 0 auto}
 .warnsync{border-left:4px solid var(--acc);margin-bottom:14px}
 .more.must{border-left:4px solid #d83b2b}.tag.mustt{background:#d83b2b;color:#fff}
-.syncbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
-.syncbar>span{flex:1 1 auto;min-width:0}.syncbar .btn{flex:0 0 auto;white-space:nowrap}
 .libref{margin:4px 0 10px}.libref summary{cursor:pointer;color:var(--mut)}
 .lib h3{font-size:22px}.lib p{margin:6px 0}.lib ul{margin:6px 0;padding-left:18px}
 .lv{font-size:12px;font-weight:600;padding:3px 8px;border-radius:99px;white-space:nowrap;border:1px solid}
@@ -277,7 +279,7 @@ header{position:relative;overflow:hidden;background:linear-gradient(160deg,#272c
 .hprof{position:absolute;left:0;right:0;bottom:0;width:100%;height:26px;pointer-events:none}
 .hprof path{fill:#ffffff08}.hprof .ln{fill:none;stroke:var(--acc);stroke-opacity:.55;stroke-width:2;vector-effect:non-scaling-stroke}
 .top{position:relative;align-items:center}
-.brandw{display:flex;gap:12px;align-items:center}
+.brandw{display:flex;gap:12px;align-items:center;max-width:100%}.brandw>div{flex:0 1 auto;min-width:0}
 .logo{width:40px;height:40px;flex:0 0 auto}.logo rect{fill:var(--acc)}.logo path{fill:#1a1d20}
 .brand{font-size:32px;line-height:1;letter-spacing:.02em}.brand b{letter-spacing:0}
 #next{display:flex;align-items:center;gap:10px;background:#ffffff12;border:1px solid #ffffff1f;border-radius:14px;padding:6px 14px 6px 12px;color:#c9ced3;font-size:13px;line-height:1.2}
@@ -291,7 +293,8 @@ nav#nav a svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:
 nav#nav a:hover{background:#ffffff12;color:#fff}
 nav#nav a[aria-current=page]{background:var(--acc);color:#fff}
 @media(min-width:1100px){nav#nav{justify-content:center}}
-@media(max-width:600px){nav#nav a{flex-direction:column;gap:2px;padding:6px 10px;font-size:12px;min-height:52px}.brand{font-size:28px}.logo{width:34px;height:34px}#next{width:100%}}
+@media(max-width:600px){nav#nav a{flex-direction:column;gap:2px;padding:6px 10px;font-size:12px;min-height:52px}.brand{font-size:28px}.logo{width:34px;height:34px}#next{width:100%}.brandw{width:100%;gap:10px}.brandw>div{flex:1 1 auto}}
+@media(max-width:600px){.syncrow{justify-content:space-between}}@media(max-width:380px){#syncbtn{padding:0 10px}#syncbtn svg{display:none}}
 main{padding-top:22px}
 .card,.fig1,.day,.wd,.hints,.more,.cwl,.cc{border-radius:14px;box-shadow:0 1px 2px rgb(0 0 0/.05)}
 .card{padding:18px}
@@ -2665,7 +2668,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 <script>
 /* TRAININGsPLAN(er) – Speicherorte für die eigenständige Version.
    Arbeitskopie liegt immer im Browser; der gewählte Speicherort hält eine Datei „trainingsplan-daten.json“ mit allen Daten.
-   Abgleich: Datei lesen → mit der Arbeitskopie zusammenführen (App) → zusammengeführten Stand zurückschreiben.
+   Synchronisieren: Datei lesen → mit der Arbeitskopie zusammenführen (App) → zusammengeführten Stand zurückschreiben.
    Adapter: browser (nur Arbeitskopie), folder (File System Access API, Chrome/Edge am Computer), gdrive (Google Drive, versteckter App-Ordner). */
 (function () {
   const FILE = 'trainingsplan-daten.json', CFG = 'tp-store';
@@ -2729,7 +2732,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     },
     label() { return 'Google Drive'; },
     async api(url, opt) {
-      const r = await fetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: 'Bearer ' + this.token }, (opt && opt.headers) || {}) }));
+      const ac = new AbortController(); setTimeout(() => ac.abort(), 45000);   // hängende Verbindung (z. B. nach dem Aufwachen) nicht ewig abwarten
+      const r = await fetch(url, Object.assign({ signal: ac.signal }, opt, { headers: Object.assign({ Authorization: 'Bearer ' + this.token }, (opt && opt.headers) || {}) }));
       if (r.status === 401) { this.token = null; try { localStorage.removeItem('tp-gt'); } catch (e) { } throw Object.assign(new Error('Anmeldung abgelaufen'), { tap: true }); }
       if (!r.ok) throw new Error('Google Drive: Fehler ' + r.status);
       return r;
@@ -2752,20 +2756,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
     }
   };
 
-  /* ---------- Google Drive mit Claude-Abgleich ----------
+  /* ---------- Google Drive mit Claude-Synchronisation ----------
      Für Nutzer der Claude-Fassung: Die Datei liegt sichtbar in „Meine Ablage“ (trainingsplan-daten.json, von dieser App angelegt),
      damit die Claude-Fassung sie über den Google-Drive-Connector lesen kann. Die Claude-Fassung schreibt ihren Stand als
      trainingsplan-claude-<Zeit>.json; diese App liest die neueste davon mit (deshalb zusätzlich Lesezugriff auf Drive).
      Beim ersten Mal wird auch ein vorhandener Stand aus dem versteckten App-Ordner übernommen. */
   const SCOPE_C = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
   const gdrivec = Object.assign(Object.create(gdrive), {
-    id: 'gdrivec', name: 'Google Drive mit Claude-Abgleich',
+    id: 'gdrivec', name: 'Google Drive mit Claude-Synchronisation',
     token: null, exp: 0, fileId: null, cfId: null, cfTime: null,
     getToken(prompt) {
       return new Promise((res, rej) => {
         this.tc = google.accounts.oauth2.initTokenClient({
           client_id: this.clientId(), scope: SCOPE_C,
-          callback: r => { if (r && r.access_token) { if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE_C.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst geht der Claude-Abgleich nicht')); return; } this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gtc', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
+          callback: r => { if (r && r.access_token) { if (!google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPE_C.split(' '))) { rej(new Error('Bitte alle Häkchen bei Google setzen, sonst funktioniert die Claude-Synchronisation nicht')); return; } this.token = r.access_token; this.exp = Date.now() + (r.expires_in - 120) * 1000; try { localStorage.setItem('tp-gtc', JSON.stringify([this.token, this.exp])); } catch (e) { } res(); } else rej(new Error((r && r.error) || 'Anmeldung abgebrochen')); },
           error_callback: e => rej(new Error((e && e.type) || 'Anmeldung abgebrochen'))
         });
         this.tc.requestAccessToken({ prompt });
@@ -2820,49 +2824,71 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
   const browser = { id: 'browser', name: 'Nur in diesem Browser', available: () => true, async connect() { return true; }, async ready() { return 'ok'; }, label: () => 'nur in diesem Browser', async read() { return null; }, async write() { }, async stamp() { return null; } };
   const ADAPTERS = { folder, gdrive, gdrivec, browser };
 
-  /* ---------- Steuerung ---------- */
-  window.TPStore = function (app) {   // app: { localDoc(), applyRemote(doc) -> bool, status(text, tap) }
+  /* ---------- Steuerung ----------
+     28.12.2026 (Ollis Wunsch): synchronisiert wird von selbst beim Öffnen (auch beim Zurückkehren), beim Schließen/Verlassen und kurz nach jeder
+     Änderung. Zustand für die Kopfzeile: ok | busy | tap (Anmeldung oder Ordnerfreigabe braucht einen Tipp) | fail | none; der Knopf steht nur bei tap/fail. */
+  window.TPStore = function (app) {   // app: { localDoc(), applyRemote(doc) -> bool, needsWrite(doc), status(text, zustand), synced() }
     let kind = null, timer = null, busy = false, again = false, lastSync = null, dirty = false, lastStamp = null, watching = false, synced = false;
+    let state = 'none', authing = false, run = 0, tapPaused = false, writing = false, leaving = false;
     const ad = () => ADAPTERS[kind];
     const t2 = () => new Date().toTimeString().slice(0, 5);
+    const hidden = () => document.visibilityState === 'hidden';
+    const say = (t, st) => { state = st; app.status(t, st); };
+    const done = () => { if (dirty) say('wird synchronisiert …', 'busy'); else say(ad().label() + ' · synchronisiert ' + t2(), 'ok'); };
+    /* Anmeldefenster kann ohne Rückmeldung verschwinden – nach 90 s gilt der Versuch als abgebrochen, sonst bliebe die App für immer „beschäftigt“ */
+    const limit = p => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('Anmeldung abgebrochen')), 90000); p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); }); });
     async function sync(interactive) {
       if (!kind || kind === 'browser') return true;
-      if (busy) { again = true; return false; }
-      busy = true;
+      if (busy && !(interactive && authing)) { again = true; return false; }   // hängt nur die Anmeldung, darf der Knopf sie neu öffnen
+      const my = ++run; let started = false; busy = true;
       try {
-        const st = await ad().ready(interactive);
-        if (st === 'missing') { app.status('Speicherort nicht mehr verbunden – unter Athletisches Profil neu wählen', true); return false; }
-        if (st !== 'ok') { app.status(ad().label() + ': zum Abgleichen tippen', true); return false; }
-        // nur laden, wenn sich die Datei seit dem letzten Abgleich geändert hat; nur schreiben, wenn es hier etwas Neues gibt
+        let st;
+        authing = !!interactive;
+        try { st = await (interactive ? limit(ad().ready(true)) : ad().ready(false)); }
+        catch (e) { if (my === run) { tapPaused = true; say('nicht synchronisiert', 'tap'); } return false; }
+        finally { if (my === run) authing = false; }
+        if (my !== run) return false;
+        if (st === 'missing') { say('Speicherort nicht mehr verbunden – unter Einstellungen neu wählen', 'tap'); return false; }
+        if (st !== 'ok') { say('nicht synchronisiert', 'tap'); return false; }
+        tapPaused = false;
+        // nur laden, wenn sich die Datei seit dem letzten Mal geändert hat; nur schreiben, wenn es hier etwas Neues gibt
         const stamp = await ad().stamp();
-        if (!dirty && !interactive && stamp && stamp === lastStamp) { app.status(ad().label() + ' · abgeglichen ' + t2()); lastSync = new Date(); return true; }
-        app.status('gleicht ab …');
-        const wasDirty = dirty; dirty = false;
+        if (!dirty && !interactive && stamp && stamp === lastStamp) { lastSync = new Date(); done(); return true; }
+        if (state !== 'busy') say('wird synchronisiert …', 'busy');
+        started = true;
+        const wasDirty = dirty; dirty = false; writing = wasDirty;
         const remote = stamp ? await ad().read() : null;
         if (remote) app.applyRemote(remote);
         const extra = ad().extras ? await ad().extras() : [];
         let extraNew = false; extra.forEach(d => { if (app.applyRemote(d)) extraNew = true; });
         if (extraNew) dirty = true;
-        if (wasDirty || dirty || !remote || app.needsWrite(remote)) { dirty = false; await ad().write(app.localDoc()); lastStamp = await ad().stamp(); }
+        if (wasDirty || dirty || !remote || app.needsWrite(remote)) { dirty = false; writing = true; await ad().write(app.localDoc()); writing = false; lastStamp = await ad().stamp(); }
         else lastStamp = stamp;
         lastSync = new Date(); cfgSet(Object.assign(cfgGet() || {}, { kind, lastSync: lastSync.toISOString() }));
-        app.status(ad().label() + ' · abgeglichen ' + t2());
+        done();
         if (!synced) { synced = true; if (app.synced) try { app.synced(); } catch (e) { } }
         return true;
       } catch (e) {
-        if (dirty === false && e && !e.tap) dirty = true;
-        app.status((e && e.tap ? ad().label() + ': zum Abgleichen tippen' : 'Abgleich fehlgeschlagen – tippen zum Wiederholen'), true);
+        if (started) dirty = true;               // nichts verloren geben: beim nächsten Mal auf jeden Fall wieder schreiben
+        if (e && e.tap) say('nicht synchronisiert', 'tap');
+        else say(navigator.onLine === false ? 'offline – nicht synchronisiert' : 'nicht synchronisiert', 'fail');
         return false;
-      } finally { busy = false; if (again) { again = false; setTimeout(() => sync(false), 300); } }
+      } finally { if (my === run) { busy = false; writing = false; if (again) { again = false; setTimeout(() => sync(false), hidden() ? 0 : 300); } } }
     }
-    // Abgleich auch ohne eigenes Zutun: beim Zurückkehren zur App, beim Fokus und alle 30 s, solange sichtbar
+    /* Beim Schließen, Wechseln der App oder Sperren des Bildschirms: offene Änderungen sofort senden, nicht erst nach der kurzen Sammelpause */
+    function flush() { if (!kind || kind === 'browser' || !dirty) return; clearTimeout(timer); sync(false); }
+    // Öffnen und Schließen auf allen Geräten: visibilitychange (Handy, Tab-Wechsel), pagehide/pageshow (Safari, Zurück-Taste), focus, online; dazu alle 30 s, solange sichtbar
     function watch() {
       if (watching) return; watching = true;
-      const pull = () => { if (kind && kind !== 'browser' && document.visibilityState === 'visible') sync(false); };
-      document.addEventListener('visibilitychange', pull);
+      const pull = () => { if (kind && kind !== 'browser' && !hidden()) sync(false); };
+      document.addEventListener('visibilitychange', () => { if (hidden()) flush(); else { tapPaused = false; pull(); } });
+      window.addEventListener('pagehide', flush);
+      window.addEventListener('pageshow', e => { if (e.persisted) pull(); });
       window.addEventListener('focus', pull);
       window.addEventListener('online', pull);
       setInterval(pull, 30000);
+      // Computer: Fenster in den ein, zwei Sekunden geschlossen, in denen noch gesendet wird → der Browser fragt nach (Handys kennen das nicht)
+      window.addEventListener('beforeunload', e => { if (leaving || !kind || kind === 'browser' || state !== 'busy' || !(dirty || writing)) return; flush(); e.preventDefault(); e.returnValue = ''; });
     }
     const api = {
       adapters: () => Object.values(ADAPTERS).map(a => ({ id: a.id, name: a.name, available: a.available() })),
@@ -2872,11 +2898,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
       lastSync: () => lastSync || ((cfgGet() || {}).lastSync ? new Date(cfgGet().lastSync) : null),
       needsChoice: () => !kind && !((cfgGet() || {}).kind in ADAPTERS),
       async start() {
-        const c = cfgGet(); if (!c || !ADAPTERS[c.kind]) { app.status('Speicherort wählen'); return false; }
+        const c = cfgGet(); if (!c || !ADAPTERS[c.kind]) { say('Speicherort wählen', 'none'); return false; }
         kind = c.kind;
-        if (kind === 'browser') { app.status('nur in diesem Browser gespeichert'); return true; }
-        await sync(false);
+        if (kind === 'browser') { say('nur in diesem Browser gespeichert', 'none'); return true; }
         watch();
+        await sync(false);
         return true;
       },
       async choose(k) {            // muss direkt aus einem Tipp heraus aufgerufen werden (Ordnerauswahl, Google-Anmeldung)
@@ -2884,12 +2910,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
         await a.connect();
         kind = k; cfgSet({ kind: k }); lastStamp = null; dirty = true;
         if (k !== 'browser') watch();
-        if (k === 'browser') { app.status('nur in diesem Browser gespeichert'); return true; }
+        if (k === 'browser') { say('nur in diesem Browser gespeichert', 'none'); return true; }
         return sync(true);
       },
-      reset() { kind = null; try { localStorage.removeItem(CFG); } catch (e) { } },
-      changed() { if (!kind || kind === 'browser') return; dirty = true; clearTimeout(timer); timer = setTimeout(() => sync(false), 1500); },
-      syncNow: () => sync(true)
+      reset() { kind = null; state = 'none'; try { localStorage.removeItem(CFG); } catch (e) { } },
+      changed() { if (!kind || kind === 'browser') return; dirty = true; if (state === 'ok') say('wird synchronisiert …', 'busy'); clearTimeout(timer); if (hidden()) sync(false); else timer = setTimeout(() => sync(false), 1500); },
+      state: () => state,
+      wantsTap: () => state === 'tap' && !authing && !tapPaused,   // darf die nächste Berührung die Anmeldung erneuern? (nach einem Abbruch nur noch der Knopf)
+      syncNow: () => sync(true),
+      async reload() {               // eigenes Neuladen (neue Version, Mitternacht): erst Offenes senden, höchstens 5 s warten
+        for (let i = 0; i < 25 && kind && kind !== 'browser' && (dirty || writing) && state === 'busy'; i++) { if (!busy) flush(); await new Promise(r => setTimeout(r, 200)); }
+        leaving = true; location.reload();
+      }
     };
     return api;
   };
@@ -2919,8 +2951,10 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '27.12.2026 b';
+const APP_VERSION = '28.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
+/* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
+function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
 
 /* ---------- Laden & Speichern ---------- */
 const plain = x => x == null ? x : JSON.parse(JSON.stringify(x));   // Daten aus der Datenbank sind schreibgeschützt (eingefroren) – immer als Kopie übernehmen
@@ -3009,18 +3043,22 @@ function dedupeActs() {
 function saveFresh() { FRESH = true; save(); }
 function save() {
   S.updated = new Date().toISOString();
+  /* 28.12.2026: Zeitstempel VOR dem lokalen Sichern. Vorher kam er erst danach dazu; wurde die App geschlossen, bevor sie synchronisiert war (z. B. ohne Netz),
+     fehlte er nach dem Neuladen und die Eingabe erreichte die anderen Geräte nie. Offene Entwürfe (Rückfrage, Verfügbarkeit) bleiben ungestempelt. */
+  if (!PEND && !AVD) stampChanges();
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
   replan();
   if (SA) { if (STORE) STORE.changed(); icuSoon(); return; }
-  clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700);
+  clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, document.visibilityState === 'hidden' ? 0 : 700);
   gdSoon();
 }
 async function pushDb() {
+  clearTimeout(saveTimer); saveTimer = null;
   if (SA) { if (STORE) STORE.changed(); return; }
   if (!db || !COL) { setSync('nur in diesem Browser gespeichert'); return; }
   if (saving) { pending = true; return; }
   saving = true; setSync('speichert …');
-  try { await db.doc(COL + '/state').set(JSON.parse(JSON.stringify(S))); setSync('gespeichert'); }
+  try { await db.doc(COL + '/state').set(JSON.parse(JSON.stringify(S))); setSync(gdFail ? 'gespeichert, nicht synchronisiert' : 'gespeichert'); }
   catch (e) { setSync(e && e.code === 'invalid_argument' ? 'nur lesen' : 'Speichern fehlgeschlagen'); }
   saving = false; if (pending) { pending = false; pushDb(); }
 }
@@ -3060,11 +3098,11 @@ async function connect() {
   gdStart();
 }
 /* ---------- Abgleich mit der eigenständigen App über Google Drive (nur Claude-Fassung) ----------
-   Die eigenständige App („Google Drive mit Claude-Abgleich“) schreibt trainingsplan-daten.json sichtbar in Drive.
+   Die eigenständige App („Google Drive mit Claude-Synchronisation“) schreibt trainingsplan-daten.json sichtbar in Drive.
    Diese Fassung liest sie über den Google-Drive-Connector und schreibt ihren eigenen Stand als neue Datei
    trainingsplan-claude-<Zeit>.json (der Connector kann fremde Dateien nicht überschreiben); ältere eigene Dateien wandern in den Papierkorb.
    Ausgangsstand ist beim ersten Mal die Datei der eigenständigen App; bis dahin schreibt diese Fassung nichts nach Drive. */
-let gd = null, gdBusy = false, gdTimer = null, gdOwn = [], gdAppTime = null, gdApplying = false, gdState = null, gdWatch = false;
+let gdFail = false, gd = null, gdBusy = false, gdTimer = null, gdOwn = [], gdAppTime = null, gdApplying = false, gdState = null, gdWatch = false;
 const GDS = 'Google Drive';
 async function gdCall(tool, input) { const r = await gd.callTool(GDS, tool, input); return r && r.payload !== undefined ? r.payload : r; }
 function b64text(b) { const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); }
@@ -3080,6 +3118,15 @@ async function gdText(id) {
   for (const c of cands) if (typeof c === 'string' && c.length) { try { const t = b64text(c); JSON.parse(t); return t; } catch (e) { try { JSON.parse(c); return c; } catch (e2) { } } }
   throw new Error('Datei nicht lesbar');
 }
+function gdOk() { gdFail = false; syncBtn(false); setSync('mit Google Drive synchronisiert ' + new Date().toTimeString().slice(0, 5)); }
+function gdErr(t) { gdFail = true; syncBtn(true); setSync(t || 'nicht synchronisiert'); }
+/* Beim Schließen oder Wechseln: Ausstehendes sofort speichern und nach Drive geben */
+function gdLeave() { if (saveTimer) pushDb(); gdPush(); }
+/* Knopf in der Kopfzeile: neu laden und Eigenes hinschreiben */
+async function gdSync() {
+  for (let i = 0; gdBusy && i < 50; i++) await new Promise(r => setTimeout(r, 200));
+  gdAppTime = null; gdFail = false; await gdPull(); if (!gdFail) await gdPush(); return !gdFail;
+}
 async function gdMeta(patch) { gdState = Object.assign(gdState || {}, patch); try { if (db && COL) await db.doc(COL + '/drive').set(JSON.parse(JSON.stringify(gdState))); } catch (e) { } }
 async function gdStart() {
   if (SA || !window.claude || !window.claude.use || !db || !COL) return;
@@ -3087,7 +3134,7 @@ async function gdStart() {
   if (!gd) return;
   try { const m = await db.doc(COL + '/drive').get(); gdState = m.exists ? plain(m.data()) : {}; } catch (e) { gdState = {}; }
   await gdPull();
-  if (!gdWatch) { gdWatch = true; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') gdPull(); else gdPush(); }); setInterval(() => { if (document.visibilityState === 'visible') gdPull(); }, 180000); }
+  if (!gdWatch) { gdWatch = true; document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') gdPull(); else gdLeave(); }); window.addEventListener('pagehide', gdLeave); setInterval(() => { if (document.visibilityState === 'visible') gdPull(); }, 180000); }
 }
 async function gdPull() {
   if (!gd || gdBusy) return; gdBusy = true;
@@ -3102,8 +3149,8 @@ async function gdPull() {
     if (gdState && gdState.adopted) for (const f of foreign) { try { const fd = JSON.parse(await gdText(f.id)); gdApplying = true; if (applyRemote(fd)) fNew = true; } catch (e) { } finally { gdApplying = false; } await gdMeta({ seenForeign: f.modifiedTime }); }
     if (fNew) { pushDb(); for (const a of ACTS) { try { await db.doc(COL + '/act_' + a.id).set(JSON.parse(JSON.stringify(a))); } catch (e) { } } gdSoon(1000); }
     const app = files.find(f => f.title === 'trainingsplan-daten.json');
-    if (!app) { setSync(gdState && gdState.adopted ? 'Drive: Datei der App nicht gefunden' : 'gespeichert'); return; }
-    if (app.modifiedTime === gdAppTime) return;
+    if (!app) { if (gdState && gdState.adopted) gdErr('Drive: Datei der App nicht gefunden'); else setSync('gespeichert'); return; }
+    if (app.modifiedTime === gdAppTime) { if (gdFail) { gdOk(); gdSoon(1000); } return; }
     const d = JSON.parse(await gdText(app.id)); gdAppTime = app.modifiedTime;
     if (!d || d.app !== 'TRAININGsplan') return;
     const prev = new Map(ACTS.map(a => [a.id, +a.edited || 0]));
@@ -3120,12 +3167,12 @@ async function gdPull() {
     const now = new Set(ACTS.map(a => a.id));
     for (const id of prev.keys()) if (!now.has(id)) db.doc(COL + '/act_' + id).delete().catch(() => { });
     replan(); route(true);
-    setSync('mit Google Drive abgeglichen ' + new Date().toTimeString().slice(0, 5));
+    gdOk();
     if (needsWrite(d)) gdSoon(1000);
-  } catch (e) { gdApplying = false; setSync('Drive-Abgleich nicht möglich'); }
+  } catch (e) { gdApplying = false; gdAppTime = null; gdErr(); }
   finally { gdBusy = false; }
 }
-function gdSoon(ms) { if (SA || !gd || gdApplying || !(gdState && gdState.adopted)) return; clearTimeout(gdTimer); gdTimer = setTimeout(gdPush, ms || 20000); }
+function gdSoon(ms) { if (SA || !gd || gdApplying || !(gdState && gdState.adopted)) return; clearTimeout(gdTimer); gdTimer = setTimeout(gdPush, document.visibilityState === 'hidden' ? 200 : ms || 8000); }
 async function gdPush() {
   clearTimeout(gdTimer);
   if (SA || !gd || !(gdState && gdState.adopted)) return;
@@ -3141,8 +3188,8 @@ async function gdPush() {
     for (const o of gdOwn) if (o.id !== id && (mine.has(o.id) || (o.modifiedTime && o.modifiedTime <= seenF))) gdCall('trash_file', { fileId: o.id }).catch(() => { });
     gdOwn = id ? [{ id, title: 'trainingsplan-claude-' }] : [];
     await gdMeta({ sig, mine: id ? [id] : [] });
-    setSync('mit Google Drive abgeglichen ' + new Date().toTimeString().slice(0, 5));
-  } catch (e) { setSync('Drive: Speichern nicht möglich'); }
+    gdOk();
+  } catch (e) { gdErr(); }
   finally { gdBusy = false; }
 }
 /* Bisherige gemeinsame Ablage (app/state, acts) einmalig in den persönlichen Bereich übernehmen */
@@ -3185,7 +3232,7 @@ function replan() {
   if (PLAN && PLAN.reanchor && canAuto() && (S.profile.hoursDate !== PLAN.reanchor.date || +S.profile.currentHours !== PLAN.reanchor.hours)) {
     S.profile.hoursDate = S.profile.hoursFix = PLAN.reanchor.date; S.profile.currentHours = PLAN.reanchor.hours; stampChanges(); S.updated = new Date().toISOString();
     try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
-    if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 700); }
+    if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, document.visibilityState === 'hidden' ? 0 : 700); }
   }
   keepDays(); logWeek(); rebase(); calcOffer();
   try { CHECK = PLAN && S.setupDone && canAuto() ? E.checkPlan(PLAN, S, today, ACTS) : null; } catch (e) { console.error(e); CHECK = { n: 0, bad: ['Die Selbstprüfung ist abgebrochen.'] }; }
@@ -3302,7 +3349,7 @@ function setDec(ws, ids, v) { S.dayPlan = S.dayPlan || {}; S.dayPlan['dec:' + ws
 function decideOffer(v) { if (!OFFER) return; const o = OFFER; OFFER = null; const r = v && o.only ? E.ciAdjust(plain(S), PLAN, today, ACTS) : null; if (r) { S = r.st; save(); } else setDec(o.ws, o.ids, v); route(true); toast(v ? 'Plan angepasst' : 'Plan bleibt, wie er ist'); }
 function planChgCard() {
   if (!PLANCHG || !PLANCHG.items || !PLANCHG.items.length) return '';
-  return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. durch den Abgleich mit einem anderen Gerät</span>
+  return `<div class="card warnsync"><strong>Plan automatisch angepasst</strong> <span class="mut small">– z. B. durch das Synchronisieren mit einem anderen Gerät</span>
     <ul class="small">${PLANCHG.items.sort((a, b) => a.date < b.date ? -1 : 1).map(c => `<li><strong>${E.DOW[(E.pD(c.date).getDay() + 6) % 7]} ${dfmt(c.date)}:</strong> ${esc(c.from)} → ${esc(c.to)}</li>`).join('')}</ul>
     <button class="btn sm" data-act="planchgok">Verstanden</button></div>`;
 }
@@ -3316,6 +3363,7 @@ function logWeek() {
   S.planLog[wp.week.start] = snap;
   const keys = Object.keys(S.planLog).sort(); while (keys.length > 8) delete S.planLog[keys.shift()];
   try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
+  if (SA) { if (STORE) STORE.changed(); return; }   // gehört zum selben Schreibvorgang wie die Eingabe – sonst käme es erst Sekunden später, nach dem Schließen also gar nicht
   clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500);
 }
 function curWeekIndex() { if (!PLAN) return 0; const m = E.monday(today); const i = PLAN.weeks.findIndex(w => w.week.start >= m); return i < 0 ? 0 : i; }
@@ -3404,8 +3452,7 @@ function viewWeek() {
   if (!PLAN) return `<p>Plan konnte nicht berechnet werden. Bitte <a href="#saison">Saisonziele</a> und <a href="#verfuegbarkeit">Verfügbarkeit</a> prüfen.</p>`;
   wi = Math.max(0, Math.min(wi, PLAN.weeks.length - 1));
   const ni = nextPreviewIdx();
-  const unsynced = SA && STORE && !STORE.synced() ? `<div class="syncbar small"><span>Noch nicht abgeglichen – der Abgleich startet bei der ersten Berührung. Bis dahin können Änderungen anderer Geräte fehlen.</span><button class="btn sm pri" data-act="storesync">Abgleichen</button></div>` : '';
-  return unsynced + checkCard() + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
+  return checkCard() + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
     + (ni >= 0 ? `<section class="nextwk" id="kommendeWoche" aria-label="Kommende Woche">${weekBlock(ni, { preview: true })}</section>` : '') + checkLine();
 }
 function weekBlock(i, o) {
@@ -4292,7 +4339,7 @@ async function icuPull(days, refetch) {
 async function icuSync(opt) {
   opt = opt || {};
   if (!icuOn() || icuBusy || !PLAN || !canAuto()) return;
-  icuBusy = true; icuStatus('Abgleich mit intervals.icu …');
+  icuBusy = true; icuStatus('Synchronisiere mit intervals.icu …');
   try {
     const p = await icuPull(opt.days, opt.refetch);
     if (p.ok) { replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
@@ -4329,7 +4376,7 @@ function icuSoon() { if (!icuOn() || !canAuto()) return; clearTimeout(icuTimer);
 let icuWakeTry = 0;
 function icuWake() {
   if (!icuOn() || document.visibilityState !== 'visible') return;
-  if (E.fD(new Date()) !== today) { location.reload(); return; }   // App lief über Mitternacht weiter: „heute“ neu bestimmen
+  if (E.fD(new Date()) !== today) { STORE ? STORE.reload() : location.reload(); return; }   // App lief über Mitternacht weiter: „heute“ neu bestimmen
   if (!PLAN) { if (icuWakeTry++ < 20) setTimeout(icuWake, 3000); return; }   // beim Start: warten, bis der Plan geladen ist
   if (!canAuto()) return;   // erst nach dem ersten Abgleich mit dem Speicherort – sonst arbeitet intervals.icu mit einem alten Stand (Fehler 12.12.2026)
   icuWakeTry = 0;
@@ -4349,8 +4396,8 @@ function icuSection() {
   <p class="small">Die App schickt die Einheiten der nächsten ${ICU_DAYS} Tage in deinen intervals.icu-Kalender – von dort gehen sie an die Geräte und Apps, die du in intervals.icu verbunden hast. Erledigte Aktivitäten holt sie von dort zurück, wertet sie aus und hakt sie im Plan ab. Rad auf der Rolle mit festen Wattwerten, draußen mit Bereichen.</p>
   <div class="grid"><label class="f">Athleten-ID<input id="icuAth" value="${esc(ICU.athlete || '')}" placeholder="i123456" autocomplete="off"></label>
   <label class="f">API-Schlüssel<input id="icuKey" type="password" value="${ICU.key ? '••••••••' : ''}" placeholder="aus intervals.icu" autocomplete="off"></label></div>
-  <p class="note">Beides steht in intervals.icu unter Einstellungen → Entwicklereinstellungen. Der Schlüssel bleibt nur auf diesem Gerät und wird nicht mit Google Drive abgeglichen – auf jedem Gerät einmal eintragen.</p>
-  <div class="row"><button class="btn pri" data-act="icusave">${on ? 'Speichern' : 'Verbinden'}</button>${on ? '<button class="btn" data-act="icusync">Jetzt abgleichen</button><button class="btn" data-act="icupull42">Letzte 6 Wochen neu holen und berechnen</button><button class="btn" data-act="icuoff">Trennen</button>' : ''}</div>
+  <p class="note">Beides steht in intervals.icu unter Einstellungen → Entwicklereinstellungen. Der Schlüssel bleibt nur auf diesem Gerät und wird nicht mit Google Drive synchronisiert – auf jedem Gerät einmal eintragen.</p>
+  <div class="row"><button class="btn pri" data-act="icusave">${on ? 'Speichern' : 'Verbinden'}</button>${on ? '<button class="btn" data-act="icusync">Jetzt synchronisieren</button><button class="btn" data-act="icupull42">Letzte 6 Wochen neu holen und berechnen</button><button class="btn" data-act="icuoff">Trennen</button>' : ''}</div>
   <p class="small mut" id="icuStat">${esc(ICU.status || (on ? 'Verbunden' : 'Nicht verbunden'))}</p></section>`;
 }
 function icuConnect() {
@@ -5202,14 +5249,14 @@ async function checkVersion() {
   try {
     const t = await fetch('index.html', { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
     const v = (t.match(/APP_VERSION = '([^']+)'/) || [])[1];
-    if (v && v !== APP_VERSION) { toast('Neue Version ' + v + ' – wird geladen …'); setTimeout(() => location.reload(), 1200); }
+    if (v && v !== APP_VERSION) { toast('Neue Version ' + v + ' – wird geladen …'); setTimeout(() => STORE ? STORE.reload() : location.reload(), 1200); }
   } catch (e) { }
 }
 function initSA() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   window.addEventListener('focus', checkVersion);
   document.addEventListener('visibilitychange', icuWake); setTimeout(icuWake, 5000);
-  STORE = window.TPStore({ localDoc, applyRemote, needsWrite, synced: () => { route(true); setTimeout(icuWake, 500); }, status: (t, tap) => { setSync(t); const el = $('#sync'); if (el) el.classList.toggle('tap', !!tap); } });
+  STORE = window.TPStore({ localDoc, applyRemote, needsWrite, synced: () => { route(true); setTimeout(icuWake, 500); }, status: (t, st) => { setSync(t); syncBtn(st === 'tap' || st === 'fail'); } });
   if ('speechSynthesis' in window) {
     const upd = () => { const b = $('#ttsBtn'); if (b) b.textContent = ttsOn ? '■ Stopp' : '🔊 Vorlesen'; };
     tts = {
@@ -5224,7 +5271,7 @@ function initSA() {
   setSync('lädt …');
 }
 function chooseStore(k) {
-  STORE.choose(k).then(ok => { toast(ok ? 'Speicherort eingerichtet' : 'Speicherort gewählt – Abgleich folgt'); location.hash = S.setupDone ? '#woche' : '#einrichtung'; route(); })
+  STORE.choose(k).then(ok => { toast(ok ? 'Speicherort eingerichtet' : 'Speicherort gewählt – wird noch synchronisiert'); location.hash = S.setupDone ? '#woche' : '#einrichtung'; route(); })
     .catch(e => toast(e && e.name === 'AbortError' ? 'Auswahl abgebrochen' : 'Nicht möglich: ' + ((e && e.message) || 'unbekannter Fehler')));
 }
 function viewStorageChoice() {
@@ -5232,19 +5279,19 @@ function viewStorageChoice() {
   const opt = (id, title, txt, why) => `<div class="card"><strong>${title}</strong><p class="small">${txt}</p>${av(id) ? `<button class="btn pri" data-act="storechoose" data-k="${id}">${title} wählen</button>` : `<p class="small mut">${why}</p>`}</div>`;
   return `<div class="form"><h1 style="font-size:clamp(30px,5vw,44px)">Wo sollen deine Daten liegen?</h1>
   <p class="mut">Die App arbeitet immer mit einer Kopie in diesem Browser. Zusätzlich speichert sie alles in einer Datei an dem Ort, den du hier wählst – so sind die Daten auf allen Geräten gleich und gehen nicht verloren, wenn der Browser gelöscht wird. Auf jedem weiteren Gerät wählst du einfach denselben Ort.</p>
-  ${opt('gdrive', 'Google Drive', 'Funktioniert auf iPhone, iPad und Computer. Die Daten liegen in deinem eigenen Google Drive, in einem versteckten Ordner, den nur diese App sieht. Google verlangt etwa stündlich einen Tipp zum erneuten Abgleichen.', 'Noch nicht eingerichtet: Die App muss einmal bei Google registriert werden (Client-ID fehlt).')}
-  ${opt('gdrivec', 'Google Drive mit Claude-Abgleich', 'Wie Google Drive, aber die Datei liegt sichtbar in deiner Ablage, damit die Claude-Fassung der App (mit Coach) dieselben Daten nutzt. Melde dich mit dem Google-Konto an, das auch in Claude verbunden ist. Google fragt zusätzlich nach Lesezugriff auf dein Drive – den braucht die App, um die Änderungen aus Claude zu sehen. Ein vorhandener Stand aus dem versteckten Ordner wird übernommen.', 'Noch nicht eingerichtet (Client-ID fehlt).')}
+  ${opt('gdrive', 'Google Drive', 'Funktioniert auf iPhone, iPad und Computer. Die Daten liegen in deinem eigenen Google Drive, in einem versteckten Ordner, den nur diese App sieht. Synchronisiert wird beim Öffnen und Schließen von selbst; etwa stündlich verlangt Google dafür eine Berührung der App.', 'Noch nicht eingerichtet: Die App muss einmal bei Google registriert werden (Client-ID fehlt).')}
+  ${opt('gdrivec', 'Google Drive mit Claude-Synchronisation', 'Wie Google Drive, aber die Datei liegt sichtbar in deiner Ablage, damit die Claude-Fassung der App (mit Coach) dieselben Daten nutzt. Melde dich mit dem Google-Konto an, das auch in Claude verbunden ist. Google fragt zusätzlich nach Lesezugriff auf dein Drive – den braucht die App, um die Änderungen aus Claude zu sehen. Ein vorhandener Stand aus dem versteckten Ordner wird übernommen.', 'Noch nicht eingerichtet (Client-ID fehlt).')}
   ${opt('folder', 'Ordner auf diesem Computer', 'Ein lokaler Ordner oder ein synchronisierter Ordner von iCloud Drive, Google Drive, OneDrive oder Dropbox. Die Daten liegen dort als Datei „trainingsplan-daten.json“.', 'Hier nicht möglich: Ordner lassen sich nur in Chrome oder Edge am Computer wählen – nicht in Safari und nicht auf iPhone oder iPad.')}
   <div class="card"><strong>iCloud</strong><p class="small mut">Vorbereitet, aber noch nicht aktiv: Für iCloud braucht die App Apples CloudKit, und das setzt eine kostenpflichtige Mitgliedschaft im Apple-Entwicklerprogramm voraus.</p></div>
-  ${opt('browser', 'Nur in diesem Browser', 'Kein Abgleich zwischen Geräten. Sichern nur über die Sicherungsdatei.', '')}
+  ${opt('browser', 'Nur in diesem Browser', 'Keine Synchronisation zwischen Geräten. Sichern nur über die Sicherungsdatei.', '')}
   <section><h2>Daten mitbringen</h2><p class="small">Du hast schon eine Sicherungsdatei (z. B. aus der Claude-Version)? Erst einspielen, dann Speicherort wählen.</p>
   <div class="row"><label class="btn" for="backupIn">Sicherung einspielen</label><input id="backupIn" type="file" accept=".json,application/json" hidden></div></section></div>`;
 }
 function storageSection() {
   const ls = STORE && STORE.lastSync(), k = STORE && STORE.kind();
   return `<section><h2>Speicherort &amp; App</h2>
-  <p class="small">Aktuell: <strong>${k ? esc(STORE.label()) : 'noch nicht gewählt'}</strong>${k && k !== 'browser' && ls ? ` · zuletzt abgeglichen ${dfmt(E.fD(ls))} ${ls.toTimeString().slice(0, 5)}` : ''}</p>
-  <div class="row">${k && k !== 'browser' ? '<button class="btn pri" data-act="storesync">Jetzt abgleichen</button>' : ''}<button class="btn" data-act="storechange">Speicherort wechseln</button></div>
+  <p class="small">Aktuell: <strong>${k ? esc(STORE.label()) : 'noch nicht gewählt'}</strong>${k && k !== 'browser' && ls ? ` · zuletzt synchronisiert ${dfmt(E.fD(ls))} ${ls.toTimeString().slice(0, 5)}` : ''}</p>
+  <div class="row">${k && k !== 'browser' ? '<button class="btn pri" data-act="storesync">Jetzt synchronisieren</button>' : ''}<button class="btn" data-act="storechange">Speicherort wechseln</button></div>
   <p class="note">Beim Wechsel bleiben alle Daten erhalten; am neuen Ort wird der aktuelle Stand gespeichert. Auf iPhone und iPad: in Safari „Teilen“ → „Zum Home-Bildschirm“, dann startet die App wie eine normale App.</p></section>`;
 }
 
@@ -5311,7 +5358,7 @@ document.addEventListener('click', e => {
   else if (a === 'planchgok') { PLANCHG = null; try { localStorage.removeItem('tp-planchg2'); } catch (e) { } route(true); }
   else if (a === 'offerok') decideOffer(1);
   else if (a === 'offerno') decideOffer(0);
-  else if (a === 'storesync') { if (STORE) STORE.syncNow().then(ok => { if (ok) toast('Abgeglichen'); route(true); }); }
+  else if (a === 'storesync') { (STORE ? STORE.syncNow() : gdSync()).then(ok => { toast(ok ? 'Synchronisiert' : 'Noch nicht synchronisiert – bitte erneut versuchen'); if (location.hash === '#einstellungen') route(true); }); }
   else if (a === 'storechange') { if (STORE) { STORE.reset(); location.hash = '#speicher'; route(); } }
   else if (a === 'restoreok') doRestore();
   else if (a === 'delact') { const id = b.dataset.id; if (b.dataset.armed) { removeAct(id); closeDlg(); replan(); route(true); } else { b.dataset.armed = '1'; b.textContent = 'Wirklich löschen?'; } }
@@ -5410,10 +5457,10 @@ document.addEventListener('change', e => {
 function flash(el) { const l = el.closest('label'); if (!l) return; l.classList.add('ok'); setTimeout(() => l.classList.remove('ok'), 1200); }
 document.addEventListener('keydown', e => { if (e.target && e.target.id === 'chatIn' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); const v = e.target.value; e.target.value = ''; askCoach(v); return; } if (e.key === 'Escape') closeDlg(); if ($('#dlg').classList.contains('open')) return; if (location.hash === '#woche' || location.hash === '') { if (e.key === 'ArrowLeft' && e.target === document.body) { wi--; route(); } if (e.key === 'ArrowRight' && e.target === document.body) { wi++; route(); } } });
 window.addEventListener('hashchange', route);
-if (SA) document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#sync') && STORE && STORE.kind() && STORE.kind() !== 'browser') STORE.syncNow().then(() => route(true)); });
 /* Google gibt im Browser ohne eigenen Server kein Zugriffsrecht im Hintergrund – nur nach einer Nutzeraktion. Deshalb startet die erste
-   Berührung irgendwo in der App den Abgleich, falls er noch aussteht (das Recht gilt danach rund eine Stunde, auch nach Neustart). */
-if (SA) document.addEventListener('click', e => { if (!STORE || STORE.synced() || !STORE.kind() || STORE.kind() === 'browser') return; if (e.target.closest && (e.target.closest('#sync') || e.target.closest('[data-act=storesync]'))) return; STORE.syncNow().then(() => route(true)); }, true);
+   Berührung irgendwo in der App das Synchronisieren, sobald das Recht abgelaufen ist (es gilt danach rund eine Stunde, auch nach Neustart).
+   28.12.2026: auch mitten in der Sitzung, vorher nur beim ersten Mal; nach einem abgebrochenen Anmeldefenster nur noch über den Knopf. */
+if (SA) document.addEventListener('click', e => { if (!STORE || !STORE.wantsTap()) return; if (e.target.closest && e.target.closest('[data-act=storesync],[data-act=storechoose],[data-act=storechange]')) return; STORE.syncNow(); }, true);
 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && AVD) avFinish(); });
 loadLocal(); if (SA) initSA(); replan(); wi = curWeekIndex(); route(); connect();
