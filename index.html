@@ -399,6 +399,7 @@ const REF = {
   night: 'Trainerpraxis im Ultra-Radsport (Licht, Kleidung, Verpflegung und Müdigkeit testen); keine Studienlage.',
   check: 'Saw et al. 2016, Br J Sports Med (Review, 56 Studien): Selbstauskünfte zu Befinden reagieren auf Belastungsänderungen zuverlässiger als gängige objektive Werte.',
   ftp20: 'MacInnis et al. 2019 (IJSPP): Das 20-min-Zeitfahren ist gut reproduzierbar und hängt eng mit der 60-min-Leistung zusammen (R² = 0,92). Gough et al. 2025 (Preprint, noch nicht begutachtet): reproduzierbar, aber 95 % der 20-min-Leistung hielten die Fahrer im Mittel nur 42 ± 17 min – die 95-%-Regel ist eine Näherung.',
+  lthr20: 'Schwellen-HF nach Friel: 30 min allein so schnell wie möglich, Durchschnittspuls der letzten 20 min (Trainerpraxis). In 20 min steigt der Puls anfangs noch, deshalb ist der Schnitt nur ein grober Anhalt. Borszcz et al. 2019 (IJSPP): Puls aus dem 20-min-Test und am maximalen Laktat-Steady-State im Mittel nahe beieinander, einzeln aber bis rund ± 8 % verschieden.',
   drin: 'Maximalwerte über 1, 3, 5 und 14 min lagen draußen höher als drinnen, die Critical Power ebenso; die Autoren raten davon ab, beide gleichzusetzen (Vergleich drinnen/draußen, core.ac.uk/download/524742432.pdf).',
   best: 'Bestwerte aus Training und Rennen bilden das Leistungsvermögen ab etwa 5 min insgesamt gut ab, bei kürzeren Dauern oder reinen Trainingsdaten können gezielte Tests nötig sein (PubMed 35894875). Bestwerte sind oft nicht maximal gefahren (Leo et al. 2022, Eur J Appl Physiol) – deshalb entscheidest du.',
   wstr: 'Mit CP und W′ lassen sich Intervalle über der Schwelle auf die eigene Reserve abstimmen; wie schnell sich W′ in der Pause erholt, ist individuell sehr verschieden (Übersicht in Sports 2020, 8:123).',
@@ -1673,6 +1674,21 @@ function eftp(acts, today, prof) {
   const conf = cands.find(c => c.ok === true) || null;
   return { ref, conf, cands: cands.slice(0, 5), since: from, testAge: ref.date ? diffDays(ref.date, today) : null, v: conf && conf.v > ref.v ? conf.v : ref.v };
 }
+/* Gefahrener FTP-Test, zu dem noch keine Entscheidung vorliegt (28.12.2026, Olli: nach dem Test kam keine Meldung). Tests zählen ohne Übernehmen als
+   Referenz und lösten deshalb nie eine Rückfrage aus; die eingestellte FTP blieb unbemerkt alt. Erledigt ist er durch a.testDec (1 übernommen, 0 beibehalten)
+   oder eine spätere bzw. aus diesem Test gesetzte FTP. Wird abgeleitet, nicht beim Hochladen markiert – gilt so auch für schon vorhandene Fahrten. */
+const TESTD = 14;
+function testNews(acts, today, prof) {
+  prof = prof || {}; const cur = +prof.ftp || 0, from = addD(today, -TESTD);
+  const a = (acts || []).filter(x => x.sport === 'rad' && !x.manual && !x.unreliable && x.mmp && +x.mmp[1200] > 0 && x.date <= today && isFtpTest(x) && effort(x, 1200).ok === true)
+    .sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : (+y.start || 0) - (+x.start || 0))[0];
+  if (!a || a.date < from || a.ask || a.testDec != null) return null;
+  if ((prof.ftpLog || []).some(l => l && (l.aid === a.id || l.date > a.date || (l.date === a.date && /^FTP-Test/.test(l.basis || ''))))) return null;
+  const p = +a.mmp[1200], v = Math.round(p * .95), h = (a.mmpHR && a.mmpHR[1200]) || null, lt = +prof.lthr || 0;
+  /* Schwellen-HF: aus 20 min nur grob ableitbar. Vorschlag nur, wenn selbst 95 % des 20-min-Schnitts über dem eingestellten Wert liegen (Trainerpraxis) */
+  const l95 = h && +h.avg ? Math.round(h.avg * .95) : 0;
+  return { id: a.id, date: a.date, p, v, cur, diff: v - cur, hr: h && +h.avg ? { avg: h.avg, end: h.end, peak: h.peak } : null, lthr: lt, lthrNew: lt && l95 > lt ? l95 : null };
+}
 /* CP und W′ aus den besten 3-, 7- und 12-min-Leistungen (Karsten et al. 2015, Feldmethode) – nur Tests und übernommene Bestwerte,
    Rolle und draußen getrennt (21.12.2026). Stimmig nur, wenn alle Punkte nah an der Kurve liegen und die CP nicht klar unter der FTP liegt. */
 function cpTrain(acts, today, prof, env) {
@@ -2374,6 +2390,7 @@ function planAll(st, today, acts) {
   }
   r.taper = goalA ? { goal: goalA, factor: best.tf, form: best.f } : null;
   r.eftp = eftp(acts, today, st.profile);
+  r.testNews = testNews(acts, today, st.profile);
   r.cpTrain = cpTrain(acts, today, st.profile);
   r.bestOpen = bestOpen(acts, today, st.profile);
   r.vo2 = vo2Est(acts, today, st.profile, r.cpTrain);
@@ -2461,7 +2478,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { ciAdjust, anchorFrom, checkPlan, dayInfo, wkNo, moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { ciAdjust, anchorFrom, checkPlan, dayInfo, wkNo, moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testNews, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -2603,7 +2620,8 @@ function analyze(buf, prof) {
   const out = { id: 'a' + start, date: localDate(start), start, sport, dur: Math.round(dur), dist: Math.round(dist), avgHR: avgHR ? Math.round(avgHR) : null, maxHR: s[17] || (hrv.length ? Math.max(...hrv) : null) };
   // FTP, die am Tag der Aktivität galt (wichtig beim Nachladen alter Dateien) – sonst die aktuelle
   const logged = (prof.ftpLog || []).filter(l => l && l.date && +l.v && l.date <= out.date).sort((x, y) => x.date < y.date ? -1 : 1).pop();
-  const ftp = logged ? +logged.v : (+prof.ftp || 250);
+  const first = logged ? null : (prof.ftpLog || []).filter(l => l && l.date && +l.prev).sort((x, y) => x.date < y.date ? -1 : 1)[0];   // vor der ersten protokollierten Änderung: der Wert davor
+  const ftp = logged ? +logged.v : first ? +first.prev : (+prof.ftp || 250);
   out.ftpUsed = ftp;
   if (sport === 'rad') out.indoor = s[6] === 6 || s[6] === 58 || !recs.some(r => r.gps);   // sub_sport 6 = Rolle, 58 = virtuelle Fahrt; ohne Ortsdaten gilt die Fahrt als Rolle
   if (hasP && sport === 'rad') {   // Laufleistung (Watt) ist nicht mit der Rad-FTP vergleichbar – Läufe laufen über die Herzfrequenz
@@ -3003,7 +3021,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '28.12.2026 c';
+const APP_VERSION = '28.12.2026 d';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 /* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
 function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
@@ -3054,7 +3072,7 @@ function mergeStateFrom(r) {
 /* hat dieser Stand Felder, die neuer sind als im fremden? */
 function stateAhead(r) { if (!r) return true; const all = new Set(stPaths(S).concat(Object.keys(S.ts || {}))); for (const p of all) if (!NOSYNC.has(p) && tsOf(S, p) > tsOf(r, p)) return true; return false; }
 /* Aktivitäten: Messdaten (edited) und eigene Entscheidungen (fe) getrennt – ein erneuter Import löscht keine Markierungen */
-const AFLAGS = ['extra', 'keepPlan', 'planType', 'name', 'ask', 'unreliable', 'maxEffort', 'best', 'askBest', 'env'];
+const AFLAGS = ['extra', 'keepPlan', 'planType', 'name', 'ask', 'unreliable', 'maxEffort', 'best', 'askBest', 'env', 'testDec'];
 const feOf = a => +a.fe || (AFLAGS.some(k => a[k] != null) ? +a.edited || 0 : 0);
 function mergeAct(l, r) {
   const data = (+r.edited || 0) > (+l.edited || 0) ? r : l, fl = feOf(r) > feOf(l) ? r : l;
@@ -3531,6 +3549,7 @@ function weekBlock(i, o) {
     ${pv ? '' : `<div class="row">${o.next >= 0 ? `<button class="btn sm" data-act="tonext">Kommende Woche ↓</button>` : ''}<button class="btn" data-act="prev" aria-label="Vorherige Woche">‹</button><button class="btn" data-act="now">Heute</button><button class="btn" data-act="next" aria-label="Nächste Woche">›</button></div>`}</div>
   ${pv ? previewHints(wp) : ''}
   ${pv ? '' : (() => { const n = axPending().length; return n ? `<div class="more"><strong>${n === 1 ? 'Eine neue Aktivität wartet' : n + ' neue Aktivitäten warten'} auf deine Entscheidung</strong><p class="small">Zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen – bis dahin bleibt der Plan, wie er ist.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>` : ''; })()}
+  ${pv ? '' : testBox()}
   ${pv || axPending().length || !bestPending().length ? '' : `<div class="more"><strong>Neuer Bestwert</strong><p class="small">Übernehmen oder verwerfen? Bis dahin zählt er nicht für FTP, CP und VO2max.</p><button class="btn sm pri" data-act="axnext">Jetzt entscheiden</button></div>`}
   ${!pv && w.start <= today && today <= end ? hintBox() + ciCard() : ''}
   <div class="figs">
@@ -3767,7 +3786,7 @@ function askNext(force) {
   if (!PLAN || !S.setupDone || PEND || $('#dlg').classList.contains('open')) return;
   if (!force && document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const a = axPending().find(x => force || !axLater.has(x.id));
-  if (!a) { const b = bestPending().find(x => force || !axLater.has('b' + x.id)); if (b) bestDialog(b); return; }
+  if (!a) { const t = testPending(); if (t && (force || !axLater.has('t' + t.id))) { testDialog(t); return; } const b = bestPending().find(x => force || !axLater.has('b' + x.id)); if (b) bestDialog(b); return; }
   axOpen(a);
 }
 /* Entscheidung zu genau dieser Aktivität. Ein offener Dialog (Aktivitätsansicht) wird vorher geschlossen – bis 21.12.2026 c tat
@@ -3908,6 +3927,40 @@ async function bestSet(a, sel) {
   a.best = Object.assign({}, a.best, sel); delete a.askBest;
   await storeAct(a, true); replan(); closeDlg(); route(true);
   if (Object.values(sel).some(v => v)) bestResult(a); else { toast('Verworfen – zählt nicht als Bestwert'); setTimeout(askNext, 400); }
+}
+/* ---------- FTP-Test gefahren (28.12.2026) ----------
+   Meldung mit Ergebnis, Entscheidung per Knopf; bis dahin Hinweis in Woche, Athletischem Profil und Leistungswerten. Kommt vor den Bestwerten. */
+const testPending = () => (S.setupDone && PLAN && PLAN.testNews) || null;
+const testHead = t => t.diff > 0 ? `Neue FTP erkannt: ${t.v} W` : t.diff < 0 ? `FTP-Test ausgewertet: ${t.v} W` : `FTP bestätigt: ${t.v} W`;
+const pm = d => (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d);
+function testBox() {
+  const t = testPending(); if (!t) return '';
+  return `<div class="more" id="testbox"><strong>${testHead(t)}</strong><p class="small">Test vom ${dfmt(t.date)}: ${t.p} W über 20 min. ${t.diff ? `Eingestellt sind noch ${t.cur} W – die Wattvorgaben ändern sich erst, wenn du die neue FTP übernimmst.` : 'Das entspricht deiner eingestellten FTP.'}</p><button class="btn sm pri" data-act="testopen">${t.diff ? 'Jetzt entscheiden' : 'Ansehen'}</button></div>`;
+}
+function testDialog(t) {
+  const h = t.hr, pc = t.cur ? Math.round(t.diff / t.cur * 100) : 0;
+  const hr = !h ? 'Zu diesem Test liegt kein Puls vor, die Schwellen-HF bleibt.' : `Puls im Test: Ø ${h.avg}, letzte Minute ${h.end}${h.peak ? `, höchster ${h.peak}` : ''} bpm. ${t.lthrNew ? `Deine eingestellte Schwellen-HF (${t.lthr}) ist damit vermutlich zu niedrig.` : t.lthr ? `Die Schwellen-HF bleibt bei ${t.lthr}: Aus 20 min lässt sie sich nur grob ableiten, und der Test zeigt nicht, dass sie zu niedrig ist.` : ''}`;
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-rad">FTP-Test vom ${dfmt(t.date)}</span><button class="btn sm" data-act="axlater">Später</button></div>
+    <h2 id="dlgT">${testHead(t)}</h2>
+    <p>${t.diff ? `Bisher <strong>${t.cur} W</strong> (${pm(t.diff)} W, ${pm(pc)} %). ` : ''}Grundlage: 95 % von ${t.p} W über 20 min.</p>
+    ${t.diff ? '<p class="small">Mit der neuen FTP richten sich die Wattvorgaben aller kommenden Einheiten und die Belastungsrechnung neuer Fahrten danach. Frühere Fahrten bleiben, wie sie sind.</p>' : ''}
+    <p class="small">${hr}</p>
+    ${t.lthrNew ? `<label class="chk"><input type="checkbox" id="testLt" checked><span>Schwellen-HF auf <strong>${t.lthrNew}</strong> setzen (95 % des 20-min-Schnitts, Näherung)</span></label>` : ''}
+    <div class="row">${t.diff ? `<button class="btn pri" data-act="testok" data-id="${esc(t.id)}">FTP auf ${t.v} W setzen</button><button class="btn" data-act="testno" data-id="${esc(t.id)}">Bei ${t.cur} W bleiben</button>` : `<button class="btn pri" data-act="testok" data-id="${esc(t.id)}">${t.lthrNew ? 'Übernehmen' : 'OK'}</button>`}</div>
+    <details><summary class="small mut">Wie genau?</summary><p class="small">${esc(E.REF.ftp20)}</p>${h ? `<p class="small">${esc(E.REF.lthr20)}</p>` : ''}</details>`;
+  $('#dlg').classList.add('open'); AXOPEN = 't' + t.id;
+}
+/* FTP setzen: einziger Weg, damit der Verlauf (samt Wert davor für früher gefahrene Aktivitäten) immer stimmt */
+function setFtp(v, basis, aid) { const P = S.profile; P.ftpLog = (P.ftpLog || []).concat([{ date: today, v: +v, prev: +P.ftp || null, basis: basis || '', aid: aid || null }]); P.ftp = +v; }
+async function testDecide(id, yes) {
+  const t = testPending(), a = ACTS.find(x => x.id === id); if (!t || !a || t.id !== id) { closeDlg(); return; }
+  const lt = yes && t.lthrNew && $('#testLt') && $('#testLt').checked ? t.lthrNew : null;
+  closeDlg(); a.testDec = yes ? 1 : 0; await storeAct(a, true);
+  const log = [{ date: t.date, test: 'FTP-Test 20 min' + (yes ? '' : ' (nicht übernommen)'), k: 'ftp', v: t.v + ' W' }];
+  if (yes) setFtp(t.v, `FTP-Test: 95 % von ${t.p} W über 20 min, ${t.date}`, t.id);
+  if (lt) { S.profile.lthr = lt; log.push({ date: t.date, test: 'Schwellen-HF aus FTP-Test', k: 'lthr', v: String(lt) }); }
+  S.profile.testLog = (S.profile.testLog || []).concat(log).slice(-30);
+  save(); route(true); toast(yes ? `FTP ${t.diff ? 'auf ' + t.v + ' W gesetzt' : 'bestätigt'}${lt ? ` · Schwellen-HF ${lt}` : ''}` : `FTP bleibt bei ${t.cur} W`); setTimeout(askNext, 400);
 }
 /* Was folgt daraus? FTP und CP ändern sich nur auf Knopfdruck. */
 function bestResult(a) {
@@ -4061,7 +4114,7 @@ function planRulesHtml() {
     <li><strong>Tauschen:</strong> Eine geplante Radeinheit lässt sich gegen eine aus derselben Gruppe der Bibliothek tauschen, ein lockerer Lauf gegen eine lockere Grundlagenfahrt mit gleicher Belastung (TSS, höchstens so lang wie das Zeitfenster – auch an Krafttagen). Der übrige Plan bleibt dabei unverändert.</li>
     <li><strong>Fitness/Form:</strong> CTL (42 Tage) und ATL (7 Tage) als exponentiell gewichtete Mittel der TSS – das übliche Fitness-Ermüdungs-Modell.</li>
     <li><strong>Bestwerte und Tests:</strong> Bringt eine neue Fahrt über 3 bis 20 min den höchsten Wert der letzten 90 Tage, fragt die App: übernehmen oder verwerfen. Nur übernommene Werte und Tests zählen für FTP-Vorschlag, CP, W′ und VO2max; Rolle und draußen werden getrennt ausgewertet. FTP und CP ändern sich nur auf Knopfdruck. Sind die Leistungswerte einer Fahrt als unzuverlässig markiert, schätzt die App ihre Belastung aus Ø-Puls und Schwellenpuls, abgeglichen mit deinen zuverlässigen Fahrten (Näherung, bei Intervallen ungenauer). </li>
-    <li><strong>FTP-Test:</strong> alle 6–8 Wochen in der Woche nach einer Entlastungswoche, am Tag davor höchstens 45 min locker. Der Abstand zählt ab dem letzten vollständigen Test oder ab übernommenen 20 min, die deine FTP belegen. Fällt ein Test aus oder brichst du ihn ab, wird er am nächsten geeigneten Termin nachgeholt: in der laufenden Woche als Vorschlag, den du bestätigst, sonst in der nächsten Belastungswoche. Geht keine Entlastungswoche voraus, bleiben die zwei Tage davor locker. In Entlastungs-, Renn- und Taperwochen sowie in den letzten zwei Wochen vor einem Rennen plant die App keinen Test (Trainerpraxis). <span class="mut">${q(R.best)} ${q(R.drin)} ${q(R.wstr)}</span></li>
+    <li><strong>FTP-Test:</strong> alle 6–8 Wochen in der Woche nach einer Entlastungswoche, am Tag davor höchstens 45 min locker. Der Abstand zählt ab dem letzten vollständigen Test oder ab übernommenen 20 min, die deine FTP belegen. Fällt ein Test aus oder brichst du ihn ab, wird er am nächsten geeigneten Termin nachgeholt: in der laufenden Woche als Vorschlag, den du bestätigst, sonst in der nächsten Belastungswoche. Geht keine Entlastungswoche voraus, bleiben die zwei Tage davor locker. In Entlastungs-, Renn- und Taperwochen sowie in den letzten zwei Wochen vor einem Rennen plant die App keinen Test (Trainerpraxis). Nach einem vollständig gefahrenen Test meldet die App das Ergebnis (95 % der 20-min-Leistung) und fragt, ob du die neue FTP übernimmst. Die Schwellen-HF schlägt sie nur neu vor, wenn der Puls im Test klar für einen höheren Wert spricht. <span class="mut">${q(R.best)} ${q(R.drin)} ${q(R.wstr)}</span></li>
     <li><strong>Zusätzliche Aktivitäten:</strong> Passt eine neue Aktivität zu keiner offenen Einheit des Tages (z. B. eine lockere Laufrunde am Tag einer Schlüsseleinheit), fragt die App: zusätzlich speichern, als geplante Einheit abhaken oder nicht übernehmen. Zusätzliche Aktivitäten haken nie eine geplante Einheit ab. Danach plant die App probeweise mit und ohne ihre Belastung – ab dem Folgetag, unter der Annahme, dass die übrigen Einheiten des Tages wie geplant stattfinden – und zeigt, was sich ändern würde. Du entscheidest: anpassen oder nicht. Bei „nicht“ zählt die Aktivität für Fitness, Wochensummen und Auswertung, die Planung lässt sie außen vor. <span class="mut">Trainerpraxis.</span></li>
   </ol>`;
 }
@@ -4250,6 +4303,7 @@ function viewSetup() {
 function viewPerf() {
   const e = PLAN && PLAN.eftp;
   return `<div class="form"><h1 style="font-size:clamp(32px,5vw,46px)">Athletisches Profil</h1><p class="mut">Ändert eine Angabe den Plan, fragt die App vorher nach.${e && e.conf && e.conf.v > +S.profile.ftp * 1.03 ? ` Ein übernommener Bestwert deutet auf eine FTP von <strong>${e.conf.v} W</strong> hin – Details unter <a href="#analyse">Coach &amp; Analyse</a>.` : ''}</p>
+  ${testBox()}
   ${fProfile()}${testsSection()}</div>`;
 }
 /* ---------- Einstellungen: alles, was man selten braucht ---------- */
@@ -4538,7 +4592,8 @@ function ftpCard() {
   const e = PLAN && PLAN.eftp; if (!e) return '';
   const ftp = +S.profile.ftp, r = e.ref, c = e.conf, up = c && c.v > ftp * 1.03;
   const wk = e.testAge != null ? Math.round(e.testAge / 7) : null;
-  return `<div class="pv"><b>FTP</b><span><strong>${r.v} W</strong> · ${esc(r.basis)}${r.date ? ', ' + actLink(r.aid, r.date) : ''}${wk != null && wk >= 8 ? ` <span class="mut">(${wk} Wochen alt)</span>` : ''}</span></div>
+  return `<div class="pv"><b>FTP</b><span><strong>${r.v} W</strong> · ${esc(r.basis)}${r.date ? ', ' + actLink(r.aid, r.date) : ''}${wk != null && wk >= 8 ? ` <span class="mut">(${wk} Wochen alt)</span>` : ''}${r.v !== ftp ? ` · <strong>eingestellt: ${ftp} W</strong>` : ''}</span></div>
+    ${r.src === 'test' && r.v !== ftp ? `<div class="row">${testPending() && testPending().id === r.aid ? '<button class="btn sm pri" data-act="testopen">Testergebnis ansehen und entscheiden</button>' : `<button class="btn sm" data-act="ftpok" data-v="${r.v}" data-aid="${esc(r.aid || '')}" data-basis="${esc(r.basis + ', ' + r.date)}">FTP auf ${r.v} W setzen</button>`}</div>` : ''}
     ${up ? `<p class="small">Übernommener Bestwert: <strong>${c.v} W</strong> (${esc(c.basis)}, ${actLink(c.id, c.date)}) <button class="btn sm pri" data-act="ftpok" data-v="${c.v}" data-aid="${esc(c.id || '')}" data-basis="${esc(c.basis + ', ' + c.date)}">FTP auf ${c.v} W setzen</button></p>` : ''}`;
 }
 function cpCard() {
@@ -4663,7 +4718,7 @@ async function importFit(files) {
       const buf = await window.FIT.unpack(await f.arrayBuffer());
       const a = window.FIT.analyze(buf, fitProf());
       a.file = f.name.slice(0, 80);
-      const prev = ACTS.find(x => x.id === a.id); if (prev) ['unreliable', 'maxEffort', 'best', 'askBest', 'env'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; }); else bestMark(a);
+      const prev = ACTS.find(x => x.id === a.id); if (prev) ['unreliable', 'maxEffort', 'best', 'askBest', 'env', 'testDec'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; }); else bestMark(a);
       const man = ACTS.filter(x => x.manual && x.date === a.date && x.sport === a.sport).sort((x, y) => Math.abs(x.dur - a.dur) - Math.abs(y.dur - a.dur))[0];
       if (man) { if (man.planType) a.planType = man.planType; removeAct(man.id); repl++; }
       else if (prev) ['extra', 'keepPlan', 'name', 'ask', 'planType'].forEach(k => { if (prev[k] != null) a[k] = prev[k]; });   // dieselbe Datei erneut: Entscheidung behalten
@@ -4996,7 +5051,7 @@ function evalCalc(id) {
 }
 function evalApply(b) {
   const k = b.dataset.k, val = b.dataset.v, P = S.profile;
-  if (k === 'ftp') { P.ftpLog = (P.ftpLog || []).concat([{ date: today, v: +val, basis: b.dataset.t }]); P.ftp = +val; }
+  if (k === 'ftp') setFtp(val, b.dataset.t);
   else if (k === 'cp') { P.cp = +val; P.wprime = +b.dataset.w; P.cpEnv = ''; }
   else if (k === 'runThreshold' || k === 'cs') P[k] = val;
   else P[k] = +val;
@@ -5218,7 +5273,7 @@ function addProposal(msg, inp) {
   return { ok: true, hinweis: 'Als Vorschlag mit Knopf angezeigt. Der Athlet bestätigt selbst – erwähne kurz, dass er unten übernehmen kann.' };
 }
 function applyProp(p) {
-  if (p.art === 'ftp') { S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v: p.watt, basis: 'Coach-Vorschlag' }]); S.profile.ftp = p.watt; save(); return; }
+  if (p.art === 'ftp') { setFtp(p.watt, 'Coach-Vorschlag'); save(); return; }
   if (p.art === 'ersetzen') { setSub(p.datum, p.workout); return; }
   if (p.art === 'zuruecksetzen') { if (S.subs) delete S.subs[p.datum]; setEx(p.datum, null); return; }
   const cur = Object.assign({}, (S.exceptions || {})[p.datum] || {});
@@ -5418,6 +5473,8 @@ document.addEventListener('click', e => {
   else if (a === 'mvmode') { if (MV) { MV.mode = b.dataset.v; moveDialog(); } }
   else if (a === 'mvok') moveOk();
   else if (a === 'mvno') { MV = null; closeDlg(); toast('Plan unverändert'); }
+  else if (a === 'testopen') { const t = testPending(); if (t) { closeDlg(); testDialog(t); } }
+  else if (a === 'testok' || a === 'testno') testDecide(b.dataset.id, a === 'testok');
   else if (a === 'bestok' || a === 'bestno') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { const sel = {}; E.bestCands(x, ACTS, S.profile).forEach(c => { const el = $(`#dlgIn [data-bst="${c.w}"]`); sel[c.w] = a === 'bestok' && (!el || el.checked) ? 1 : 0; }); bestSet(x, sel); } }
   else if (a === 'bst') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) bestSet(x, { [b.dataset.w]: +b.dataset.v }); }
   else if (a === 'axcheck') { const x = ACTS.find(y => y.id === b.dataset.id); if (x) { closeDlg(); axSet(x, { ask: 'plan', extra: true, plan: null }).then(() => axImpactDialog(x)); } }
@@ -5440,7 +5497,7 @@ document.addEventListener('click', e => {
   else if (a === 'delgoal') { const snap = JSON.stringify(S), g = S.goals.find(x => x.id === b.dataset.id); S.goals = S.goals.filter(x => x.id !== b.dataset.id); route(true); settingChanged(`Saisonziele: „${g ? g.name : ''}“ entfernt`, snap); }
   else if (a === 'addslot') { const snap = JSON.stringify(S), r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster hinzugefügt (abends, 60 min, Rolle)`; baseArr(b.dataset.b)[+b.dataset.i].slots.push({ tz: 'abends', max: 60, where: 'rolle', bike: true, run: true, strength: true }); route(true); settingChanged(r, snap); }
   else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
-  else if (a === 'ftpok') { const v = +b.dataset.v; S.profile.ftpLog = (S.profile.ftpLog || []).concat([{ date: today, v, basis: b.dataset.basis || '', aid: b.dataset.aid || null }]); S.profile.ftp = v; closeDlg(); save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
+  else if (a === 'ftpok') { const v = +b.dataset.v; setFtp(v, b.dataset.basis, b.dataset.aid); closeDlg(); save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
   else if (a === 'icusave') icuConnect();
   else if (a === 'icuseed') icuSeed();
