@@ -2951,7 +2951,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '28.12.2026';
+const APP_VERSION = '28.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 /* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
 function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
@@ -3046,7 +3046,7 @@ function save() {
   /* 28.12.2026: Zeitstempel VOR dem lokalen Sichern. Vorher kam er erst danach dazu; wurde die App geschlossen, bevor sie synchronisiert war (z. B. ohne Netz),
      fehlte er nach dem Neuladen und die Eingabe erreichte die anderen Geräte nie. Offene Entwürfe (Rückfrage, Verfügbarkeit) bleiben ungestempelt. */
   if (!PEND && !AVD) stampChanges();
-  try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }
+  saveLS();
   replan();
   if (SA) { if (STORE) STORE.changed(); icuSoon(); return; }
   clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, document.visibilityState === 'hidden' ? 0 : 700);
@@ -3058,11 +3058,15 @@ async function pushDb() {
   if (!db || !COL) { setSync('nur in diesem Browser gespeichert'); return; }
   if (saving) { pending = true; return; }
   saving = true; setSync('speichert …');
-  try { await db.doc(COL + '/state').set(JSON.parse(JSON.stringify(S))); setSync(gdFail ? 'gespeichert, nicht synchronisiert' : 'gespeichert'); }
+  try { await db.doc(COL + '/state').set(plain(okState())); setSync(gdFail ? 'gespeichert, nicht synchronisiert' : 'gespeichert'); }
   catch (e) { setSync(e && e.code === 'invalid_argument' ? 'nur lesen' : 'Speichern fehlgeschlagen'); }
   saving = false; if (pending) { pending = false; pushDb(); }
 }
 async function connect() {
+  setTimeout(draftResume, 8000);   // Netz hängt: Rückfrage vom letzten Mal trotzdem stellen
+  try { await connect2(); } finally { draftResume(); }
+}
+async function connect2() {
   if (SA) { if (STORE) { await STORE.start(); replan(); route(true); } return; }
   if (!window.claude || !window.claude.use) { setSync('nur in diesem Browser gespeichert'); return; }
   const use = n => window.claude.use(n).catch(() => null);
@@ -3894,13 +3898,37 @@ function avBar() {
   el.innerHTML = n ? `<div class="card avdraft"><strong>${n} ${n === 1 ? 'Änderung' : 'Änderungen'} an der Verfügbarkeit</strong> <span class="small mut">– der Plan bleibt, bis du fertig bist.</span>
     <div class="row" style="margin-top:8px"><button class="btn pri" data-act="avdone">Fertig – Plan prüfen</button></div></div>` : '';
 }
-function avFinish() { if (!AVD) return; const d = AVD; AVD = null; AVPREV = null; avBar(); settingChanged(d.reasons, d.snap, true); }
+function avFinish() { if (!AVD) return; const d = AVD; AVD = null; AVPREV = null; avBar(); settingChanged(d.reasons, d.snap, true, d); }
+/* Offene Rückfrage übersteht das Schließen (28.12.2026 b, Ollis Auftrag). Solange du nicht „Ja“ gesagt hast, gilt überall der bestätigte Stand:
+   lokal, am Speicherort und beim Einmischen fremder Stände. Der Entwurf (nur die geänderten Felder, ops) liegt getrennt in 'tp-entwurf' auf diesem Gerät
+   und wird beim nächsten Öffnen wieder gefragt. Vorher stand er ungefragt im Browser und kam nie auf die anderen Geräte. */
+const DRK = 'tp-entwurf';
+let DRAFT0 = (() => { try { const d = JSON.parse(localStorage.getItem(DRK) || 'null'); return d && Array.isArray(d.ops) && d.ops.length ? d : null; } catch (e) { return null; } })();
+const okState = () => { const d = PEND || AVD; return d ? JSON.parse(d.snap) : S; };   // bestätigter Stand
+function saveLS() { try { localStorage.setItem(LS, JSON.stringify(okState())); } catch (e) { } if (PEND || AVD) draftSave(); }
+function draftOps(a, b) { const out = []; new Set(stPaths(a).concat(stPaths(b))).forEach(p => { const v = getP(b, p); if (JSON.stringify(getP(a, p)) !== JSON.stringify(v)) out.push(v === undefined ? [p] : [p, plain(v)]); }); return out; }
+function draftSave() { const d = PEND || AVD; if (!d) return; try { localStorage.setItem(DRK, JSON.stringify({ ops: draftOps(JSON.parse(d.snap), S), reasons: d.reasons, at: d.at, show: d.show })); } catch (e) { } }
+function draftClear() { try { localStorage.removeItem(DRK); } catch (e) { } }
+/* Felder des Entwurfs auf den jetzigen Stand setzen; was inzwischen anderswo neuer geändert wurde, bleibt. Liefert den Stand davor oder null. */
+function draftApply(d) {
+  const ops = d.ops.filter(o => !(tsOf(S, o[0]) > d.at)); const snap = JSON.stringify(S);
+  ops.forEach(o => setP(S, o[0], o[1])); return JSON.stringify(S) === snap ? null : snap;
+}
+function draftAsk(d, snap) { SHOWD = d.show || []; settingChanged(d.reasons, snap, true, d); SHOWD = []; }
+function draftResume() {
+  if (!DRAFT0) return;
+  if (!S.setupDone || !PLAN) return;
+  if (PEND || AVD || $('#dlg').classList.contains('open')) { clearTimeout(draftResume.t); draftResume.t = setTimeout(draftResume, 1000); return; }
+  const d = Object.assign(DRAFT0, { again: true }); DRAFT0 = null;
+  const snap = draftApply(d); if (!snap) { draftClear(); return; }
+  draftAsk(d, snap); if (!PEND) route(true);
+}
 let SHOWD = [];   // Tage, die die Rückfrage auf jeden Fall zeigt (Tausch/Festlegung, auch in späteren Wochen)
-function settingChanged(reason, snap, final) {
+function settingChanged(reason, snap, final, d0) {   // d0: schon offener Entwurf (Zeitpunkt der Eingabe, gezeigte Tage)
   if (!S.setupDone || !PLAN || !snap) { save(); return; }
   if (!final && onAvail() && !PEND) {
     if (!AVD) AVD = { snap, reasons: [] };
-    AVD.reasons.push(reason); S.updated = new Date().toISOString(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { }   // nur lokal; abgeglichen wird erst nach „Ja“
+    AVD.reasons.push(reason); AVD.at = S.updated = new Date().toISOString(); saveLS();   // nur als Entwurf auf diesem Gerät; synchronisiert wird erst nach „Ja“
     try { AVPREV = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); } catch (e) { AVPREV = null; }
     avBar(); const an = $('#avneed'); if (an && an.dataset.ws) an.outerHTML = needHtml(an.dataset.ws, an.dataset.n);
     return;
@@ -3909,18 +3937,19 @@ function settingChanged(reason, snap, final) {
   const a = planSig(base || PLAN), b = planSig(cand), ch = cand ? Object.keys(Object.assign({}, a, b)).sort().filter(d => a[d] !== b[d]) : [];
   const zk = p => ['ftp', 'lthr', 'hrMax', 'runThreshold'].map(k => String(p[k])).join('|'), zones = zk(JSON.parse(snap).profile) !== zk(S.profile);   // Watt-/Pulsvorgaben aller Einheiten
   const all = ch.length ? dayDiff(PLAN, cand) : [], to = diffTo(), items = all.filter(c => c.date <= to || SHOWD.includes(c.date));   // getauschte Tage immer zeigen   // verglichen mit dem Plan, den du gerade siehst – genau das bringt „Ja“
-  if (cand && !all.length && !zones) { save(); return; }
-  PEND = { snap };
+  if (cand && !all.length && !zones) { draftClear(); save(); return; }
+  PEND = { snap, reasons: [].concat(reason), at: (d0 && d0.at) || new Date().toISOString(), show: SHOWD.slice(), again: !!(d0 && d0.again) }; saveLS();
   $('#dlgIn').innerHTML = `<span class="tag">Plan anpassen?</span>
     <h2 id="dlgT">Soll der Plan angepasst werden?</h2>
+    ${PEND.again ? '<p class="small mut">Noch offen vom letzten Mal – bis du entscheidest, gilt der bisherige Stand.</p>' : ''}
     ${Array.isArray(reason) ? (reason.length === 1 ? `<p><strong>Geändert:</strong> ${esc(reason[0])}</p>` : `<p><strong>Geändert:</strong></p><ul class="small">${reason.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`) : `<p><strong>Geändert:</strong> ${esc(reason)}</p>`}
     ${zones ? '<p class="small mut">Das ändert die Watt- bzw. Pulsvorgaben aller kommenden Einheiten.</p>' : ''}
     ${items.length ? `<p><strong>Das ändert sich im Plan</strong> <span class="small mut">(${items.length} ${items.length === 1 ? 'Tag' : 'Tage'}, bisher → neu)</span></p>${diffHtml(items)}` : all.length ? `<p class="small">${to > E.addD(E.monday(today), 6) ? 'Diese und nächste Woche bleiben gleich' : 'Diese Woche bleibt gleich'} – es ändern sich nur spätere Wochen.</p>` : ''}
     <div class="row"><button class="btn pri" data-act="pendok">Ja, Plan anpassen</button><button class="btn" data-act="pendno">Nein, zurücknehmen</button></div>`;
   $('#dlg').classList.add('open');
 }
-function pendRevert() { if (!PEND) return; S = JSON.parse(PEND.snap); PEND = null; try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } replan(); route(true); toast('Änderung zurückgenommen – Plan unverändert'); }
-function dropPend() { if (PEND) { PEND = null; $('#dlg').classList.remove('open'); } if (AVD) { AVD = null; AVPREV = null; avBar(); } }   // neuerer Stand von einem anderen Gerät ersetzt den Entwurf
+function pendRevert() { if (!PEND) return; S = JSON.parse(PEND.snap); PEND = null; draftClear(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } replan(); route(true); toast('Änderung zurückgenommen – Plan unverändert'); }
+function dropPend() { draftClear(); DRAFT0 = null; if (PEND) { PEND = null; $('#dlg').classList.remove('open'); } if (AVD) { AVD = null; AVPREV = null; avBar(); } }   // neuerer Stand von einem anderen Gerät ersetzt den Entwurf
 /* Grund für die Rückfrage aus dem Formular: Abschnitt · Tag · Feld: alt → neu */
 function fieldReason(el, old, v) {
   const sec = el.closest('section'), h = sec && sec.querySelector('h2'), wd = el.closest('.wd'), dh = wd && wd.querySelector('h3'), lab = el.closest('label');
@@ -4440,7 +4469,7 @@ async function readBackup(f) {
 async function doRestore() {
   const d = RESTORE; RESTORE = null; if (!d) return;
   const raw = JSON.parse(JSON.stringify(d.state));
-  S = merge(E.defaultState(), raw); upgrade(raw);
+  dropPend(); S = merge(E.defaultState(), raw); upgrade(raw);
   const incoming = d.acts.filter(a => a && a.id && a.date).map(a => E.normAct(JSON.parse(JSON.stringify(a)), S));
   const ids = new Set(incoming.map(a => a.id));
   ACTS = ACTS.filter(a => !ids.has(a.id)).concat(incoming); saveActsLocal();
@@ -5210,16 +5239,31 @@ function appSection() {
 
 /* ---------- Eigenständige Version ---------- */
 function saveDel() { DELETED = [...new Set(DELETED)].slice(-500); try { localStorage.setItem('tp-deleted', JSON.stringify(DELETED)); } catch (e) { } }
-function localDoc() { return { app: 'TRAININGsplan', format: 1, appVersion: APP_VERSION, savedAt: new Date().toISOString(), state: S, acts: ACTS, deleted: DELETED }; }
+function localDoc() { return { app: 'TRAININGsplan', format: 1, appVersion: APP_VERSION, savedAt: new Date().toISOString(), state: okState(), acts: ACTS, deleted: DELETED }; }
 /* Stand vom Speicherort mit der Arbeitskopie zusammenführen: Einstellungen – der neuere Stand gewinnt; Aktivitäten – Vereinigung, gelöschte bleiben gelöscht */
 function applyRemote(d) {
+  /* Offene Rückfrage: fremden Stand in den bestätigten Stand einmischen, danach den Entwurf wieder auflegen. Vorher galt der Entwurf dadurch ungefragt als bestätigt. */
+  const x = PEND || AVD; if (!x) return applyRemote2(d);
+  const dr = Object.assign({}, x, { ops: draftOps(JSON.parse(x.snap), S) }), isAv = !!AVD; let ch = false;
+  S = JSON.parse(x.snap); PEND = null; AVD = null; AVPREV = null;
+  try { ch = applyRemote2(d); }
+  finally {
+    const snap = draftApply(dr);
+    if (!snap) { draftClear(); if (!isAv) $('#dlg').classList.remove('open'); avBar(); }
+    else if (isAv) { AVD = { snap, reasons: dr.reasons, at: dr.at }; saveLS(); try { AVPREV = E.planAll(Object.assign(plain(S), { dayPlanFresh: true }), today, ACTS); } catch (e) { } if (ch && onAvail() && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) route(true); else avBar(); }
+    else if (!ch) { PEND = Object.assign({}, x, { snap }); saveLS(); }
+    else { $('#dlg').classList.remove('open'); draftAsk(dr, snap); }
+  }
+  return ch;
+}
+function applyRemote2(d) {
   if (!d || d.app !== 'TRAININGsplan') return false;
   let ch = false;
   const del = new Set(DELETED.concat(Array.isArray(d.deleted) ? d.deleted : []));
   if (del.size !== DELETED.length) { DELETED = [...del]; saveDel(); ch = true; }
   if (d.state && typeof d.state === 'object') {
     const r = plain(d.state); if (r.version && (+r.version || 1) < 3) upgrade(r);
-    const pend = PEND; if (mergeStateFrom(r)) { if (pend) dropPend(); try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } ch = true; }
+    if (mergeStateFrom(r)) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } ch = true; }
   }
   const loc = new Map(ACTS.map(a => [a.id, a]));
   (Array.isArray(d.acts) ? d.acts : []).forEach(a => {
@@ -5306,7 +5350,7 @@ document.addEventListener('click', e => {
   if (a === 'prev') { wi--; route(); } else if (a === 'next') { wi++; route(); } else if (a === 'now') { wi = curWeekIndex(); route(); }
   else if (a === 'tonext') { const el = document.getElementById('kommendeWoche'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (a === 'close') closeDlg();
-  else if (a === 'pendok') { PEND = null; closeDlg(); saveFresh(); route(true); toast('Plan angepasst'); }
+  else if (a === 'pendok') { PEND = null; draftClear(); closeDlg(); saveFresh(); route(true); toast('Plan angepasst'); }
   else if (a === 'pendno') closeDlg();
   else if (a === 'avdone') avFinish();
   else if (a === 'axlater') { closeDlg(); route(true); }
@@ -5414,7 +5458,7 @@ document.addEventListener('click', e => {
   else if (a === 'calprev') { calOff = Math.max(-18, calOff - 1); route(true); } else if (a === 'calnext') { calOff++; route(true); } else if (a === 'calnow') { calOff = 0; route(true); }
   else if (a === 'export') download('Etappenplan Einstellungen.json', JSON.stringify(S, null, 2));
   else if (a === 'reset') {
-    if (b.dataset.armed) { S = E.defaultState(); S.goals = []; save(); step = 0; location.hash = 'einrichtung'; route(); }
+    if (b.dataset.armed) { dropPend(); S = E.defaultState(); S.goals = []; save(); step = 0; location.hash = 'einrichtung'; route(); }
     else { b.dataset.armed = '1'; b.textContent = 'Wirklich zurücksetzen?'; $('#resetNote').textContent = 'Löscht Ziele und Zeiten. Ein zweiter Klick bestätigt.'; }
   }
 });
