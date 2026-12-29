@@ -189,7 +189,7 @@ label.f input,label.f select,.inl input,.inl select{min-height:44px;font-size:16
 .rest{font-size:11px;color:var(--mut)}
 .chip{display:flex;gap:4px;align-items:baseline;width:100%;border:0;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);border-radius:5px;padding:3px 4px;font-size:12px;text-align:left;cursor:pointer;min-height:26px}
 .chip.key{outline:2px solid var(--acc)}
-.chip.done{--c:var(--run)}
+.chip.done.sp-sonst{--c:var(--mut)}
 .chip .cl{font-weight:700}.chip .ct{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip .cm{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:700px){.cw{grid-template-columns:1fr}.chead>div:first-child{display:none}.cwl{flex-direction:row;flex-wrap:wrap;gap:8px;align-items:baseline}.chip .ct{display:none}.chip{flex-direction:column;align-items:center;gap:0;padding:2px}.cc{min-height:64px;padding:3px}.chip .cm{font-size:11px}}
 .upl{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:6px 0 14px}
@@ -3006,7 +3006,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const today = E.fD(new Date());
 const LS = 'etappenplan-state', LSA = 'etappenplan-acts';
 let S = E.defaultState();
-let ACTS = [], PLAN = null, calOff = 0, wi = 0, step = 0, db = null, dl = null, saving = false, pending = false, saveTimer = null;
+let ACTS = [], PLAN = null, calOff = 0, actAll = false, wi = 0, step = 0, db = null, dl = null, saving = false, pending = false, saveTimer = null;
 const SA = !!window.TP_STANDALONE;   // eigenständige Version (ohne Claude)
 let STORE = null, DELETED = (() => { try { return JSON.parse(localStorage.getItem('tp-deleted') || '[]'); } catch (e) { return []; } })();
 let COL = null, isOwner = false, sample = null, desk = null, tts = null, ttsOn = false, CHAT = [], chatBusy = false, chatCtrl = null, installState = 'unavailable';
@@ -3021,7 +3021,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '28.12.2026 d';
+const APP_VERSION = '29.12.2026';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 /* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
 function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
@@ -3529,6 +3529,13 @@ function viewWeek() {
   return checkCard() + offerCard() + planChgCard() + newLogicCard() + weekBlock(wi, { next: ni })
     + (ni >= 0 ? `<section class="nextwk" id="kommendeWoche" aria-label="Kommende Woche">${weekBlock(ni, { preview: true })}</section>` : '') + checkLine();
 }
+/* Aktivitäten eines Tages, die eine eigene Zeile brauchen (29.12.2026). Weggelassen wird NUR, was eine auf derselben Seite sichtbare geplante Einheit
+   schon als erledigt zeigt (s.matched, s.more). Früher entschied a.plan – die Markierung bleibt aber gespeichert, während die geplanten Einheiten vergangener
+   Wochen nicht mehr angezeigt werden: Alles, was seit dem 14.12.2026 nach Plan trainiert war, fehlte dadurch ab dem nächsten Montag im Kalender. */
+function openActs(date, sessions) {
+  const shown = new Set(); (sessions || []).forEach(s => { if (s.matched) shown.add(s.matched); (s.more || []).forEach(x => shown.add(x)); });
+  return ACTS.filter(a => a.date === date && !shown.has(a.id)).sort((x, y) => (+x.start || 0) - (+y.start || 0));
+}
 function weekBlock(i, o) {
   const pv = !!o.preview;
   const wp = PLAN.weeks[i], w = wp.week, t = wp.totals, ph = E.PHASE[w.phase];
@@ -3536,7 +3543,7 @@ function weekBlock(i, o) {
   const fit = wp.endFit;
   const pct = (a) => t.endu + t.kraft ? (a / (t.endu + t.kraft) * 100).toFixed(1) : 0;
   const days = wp.days.map(d => {
-    const acts = (d.acts || []).filter(a => !a.plan).map(a => `<button class="actb" ${a.ask ? `data-act="axopen" data-id="${esc(a.id)}"` : `data-aid="${esc(a.id)}"`}>${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
+    const acts = openActs(d.date, d.sessions).map(a => `<button class="actb" ${a.ask ? `data-act="axopen" data-id="${esc(a.id)}"` : `data-aid="${esc(a.id)}"`}>${a.ask ? '?' : a.extra ? '+' : '✓'} ${esc(a.name || SPN[a.sport] || 'Aktivität')} ${H(a.dur / 60)} h · ${a.tss} TSS${a.np ? ' · NP ' + a.np + ' W' : ''}${a.ask ? ' · Entscheidung offen' : a.keepPlan ? ' · zusätzlich, Plan unverändert' : a.extra ? ' · zusätzlich' : ''}</button>`).join('');
     const ses = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="ses sp-${s.sport}${s.weekKey ? ' wkkey' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" ${c ? `aria-label="${esc(s.title)}: ${c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht'}"` : ''}><span class="bar"></span><span>${s.weekKey ? '<span class="star">★ Schlüsseleinheit</span> ' : ''}<span class="t">${esc(s.title)}</span>
       <span class="m"> · ${s.sport === 'event' ? 'Saisonziel' : tzText(s, d) + (s.where ? ' · ' + (WHERE[s.where] || '') : '') + (s.tss ? ' · ' + s.tss + ' TSS' : '')}</span>${s.matched || (c && c.st === 'miss') ? doneLine(s, c) : ''}${profSvg(s, 'prof')}</span>
       <span class="d">${s.min ? H(s.min) : ''}${c ? `<span class="sti st-${c.st}" aria-hidden="true">${CMPI[c.st]}</span>` : ''}</span></button>`; }).join('');
@@ -4330,9 +4337,9 @@ async function icuFetch(path, opt) {
   if (opt.body) h['Content-Type'] = 'application/json';
   let r;
   try { r = await fetch('https://intervals.icu/api/v1' + path, Object.assign({}, opt, { headers: h })); }
-  catch (e) { throw new Error('intervals.icu nicht erreichbar – Internetverbindung prüfen'); }
+  catch (e) { throw Object.assign(new Error('intervals.icu nicht erreichbar – Internetverbindung prüfen'), { later: true }); }
   if (r.status === 401 || r.status === 403) throw new Error('Zugang abgelehnt – Athleten-ID und API-Schlüssel prüfen');
-  if (!r.ok) throw new Error('intervals.icu meldet Fehler ' + r.status);
+  if (!r.ok) throw Object.assign(new Error('intervals.icu meldet Fehler ' + r.status), { later: r.status === 429 || r.status >= 500 });
   return r;
 }
 const icuAth = () => '/athlete/' + encodeURIComponent(ICU.athlete);
@@ -4435,15 +4442,26 @@ async function icuPush(force) {
   return { n: evs.length, del, noSteps };
 }
 /* Erledigte Aktivitäten holen: FIT-Datei laden und wie einen Datei-Upload auswerten */
-async function icuPull(days, refetch) {
-  const from = E.addD(today, -(days || (ICU.pullDay ? Math.min(42, Math.max(3, E.diffDays(ICU.pullDay, today) + 2)) : 42)));
+/* 29.12.2026: Bis dahin galt eine Aktivität nach JEDEM Fehler beim Holen (auch bei kurz fehlendem Internet) als erledigt und kam nie wieder; später als zwei Tage
+   eingetroffene wurden gar nicht gesucht. Jetzt: vorübergehende Fehler sofort beim nächsten Mal erneut, einmal am Tag vollständiger Vergleich der letzten 42 Tage
+   mit dem, was wirklich in der App ist (nicht mit ICU.seen). Was fehlt, steht sichtbar in ICU.miss → missBox(). */
+const icuHas = x => { const st = Math.round(Date.parse(x.start_date || x.start_date_local) / 1000); return ACTS.some(m => (m.icu && m.icu === x.id) || (st && Math.abs((+m.start || 0) - st) <= 120)); };
+function missBox() {
+  const m = SA && icuOn() ? ICU.miss || [] : []; if (!m.length) return '';
+  return `<div class="card warnsync" id="missbox"><strong>${m.length === 1 ? 'Eine Aktivität fehlt' : m.length + ' Aktivitäten fehlen'} hier noch</strong><p class="small">Beim Synchronisieren gefunden, aber nicht übernommen – Fitness und Ermüdung sind bis dahin zu niedrig. Die App versucht es weiter; du kannst die FIT-Datei auch von Hand hochladen.</p><ul class="refs small">${m.map(x => `<li>${x.d ? dfmt(x.d) + ' · ' : ''}${esc(x.n)} – ${esc(x.why)}</li>`).join('')}</ul><div class="row"><button class="btn sm" data-act="icusync">Erneut versuchen</button><button class="btn sm" data-act="icuhide">Werden nicht gebraucht</button></div></div>`;
+}
+async function icuPull(days, refetch, retry) {
+  const wide = !days && (retry || ICU.wideDay !== today);
+  const from = E.addD(today, -(days || (!wide && ICU.pullDay ? Math.min(42, Math.max(3, E.diffDays(ICU.pullDay, today) + 2)) : 42)));
   // mit Uhrzeit: ein reines Datum als „newest“ liest intervals.icu als 0:00 Uhr – Einheiten von heute fehlten dann
   const list = await (await icuFetch(`${icuAth()}/activities?oldest=${from}T00:00:00&newest=${today}T23:59:59`)).json();
   const have = ACTS.map(a => +a.start || 0), seen = new Set(ICU.seen || []);
+  const miss = new Map(), dup = new Set(ICU.dup || []); let later = 0;
+  const lack = (x, why) => miss.set(x.id, { id: x.id, n: String(x.name || x.type || x.id).slice(0, 60), d: String(x.start_date_local || x.start_date || '').slice(0, 10), why });
   let ok = 0, skip = 0; const bad = [];
   for (const x of list || []) {
-    if (!x || !x.id || (!refetch && seen.has(x.id))) continue;
-    if (x.source === 'STRAVA' || x._note) { skip++; continue; }
+    if (!x || !x.id || (!refetch && (dup.has(x.id) || (seen.has(x.id) && (!wide || icuHas(x)))))) continue;
+    if (x.source === 'STRAVA' || x._note) { skip++; if (!icuHas(x) && !wasDeleted(Math.round(Date.parse(x.start_date || x.start_date_local) / 1000))) lack(x, 'kommt über Strava und darf nicht weitergegeben werden'); continue; }
     const st = Math.round(Date.parse(x.start_date || x.start_date_local) / 1000);
     if (!refetch && st && have.some(t => Math.abs(t - st) <= 120)) { seen.add(x.id); continue; }
     if (st && wasDeleted(st)) { seen.add(x.id); skip++; continue; }   // gelöscht oder „nicht übernehmen“ – auch beim Neuholen nicht wiederbringen
@@ -4454,6 +4472,7 @@ async function icuPull(days, refetch) {
       a.file = ('intervals.icu: ' + (x.name || x.type || x.id)).slice(0, 80); a.icu = x.id;
       { const tp = E.paceSec(S.profile.runThreshold);   // Läufe: Steigungs-Tempo und Bewegungszeit von intervals.icu – dann ist die Belastung dieselbe
         if (a.sport === 'lauf' && x.gap > 0 && x.moving_time > 0 && tp) { const IF = x.gap / (1000 / tp); Object.assign(a, { tss: Math.round(x.moving_time / 3600 * IF * IF * 100), tssSrc: 'Tempo (GAP)', gap: Math.round(1000 / x.gap), moving: x.moving_time }); } }
+      if (!refetch && (wasDeleted(a.start) || ACTS.some(m => !m.manual && Math.abs((+m.start || 0) - a.start) <= 120))) { seen.add(x.id); dup.add(x.id); continue; }   // Startzeit der Datei weicht von der Liste ab: schon da oder gelöscht
       if (x.type === 'WeightTraining') a.sport = 'kraft';
       if (a.sport === 'rad' && (x.type === 'VirtualRide' || x.trainer === true)) a.indoor = true;
       if (refetch) {   // vorhandenen Eintrag derselben Einheit ersetzen, Markierungen behalten
@@ -4465,9 +4484,18 @@ async function icuPull(days, refetch) {
       else if (!refetch) axMark(a);
       if (!refetch) bestMark(a);
       await storeAct(a); seen.add(x.id); ok++;
-    } catch (e) { seen.add(x.id); bad.push((x.name || x.id) + ' – ' + ((e && e.message) || 'nicht lesbar')); }   // nicht bei jedem Abgleich erneut versuchen
+    } catch (e) {
+      const why = (e && e.message) || 'nicht lesbar', old = (ICU.miss || []).some(m => m.id === x.id);
+      if (e && e.later) later++; else seen.add(x.id);   // vorübergehend: gleich beim nächsten Mal wieder; sonst einmal am Tag
+      if (!refetch || !icuHas(x)) lack(x, why); if (!old || refetch || retry) bad.push((x.name || x.id) + ' – ' + why);
+    }
   }
-  ICU.seen = [...seen].slice(-400); ICU.pullDay = today; ICU.pullAt = new Date().toISOString(); icuSave();
+  /* Offenes von früher stehen lassen, bis es da ist, gelöscht wurde oder in intervals.icu nicht mehr existiert (nur im vollständigen Vergleich erkennbar) */
+  const ids = new Map((list || []).filter(x => x && x.id).map(x => [x.id, x]));
+  (ICU.miss || []).forEach(m => { if (miss.has(m.id)) return; const x = ids.get(m.id); if (x ? icuHas(x) || dup.has(m.id) || wasDeleted(Math.round(Date.parse(x.start_date || x.start_date_local) / 1000)) : (wide || days) && m.d >= from) return; if (m.d && m.d < E.addD(today, -42)) return; miss.set(m.id, m); });
+  ICU.miss = [...miss.values()].sort((p, q) => p.d < q.d ? -1 : 1); ICU.dup = [...dup].slice(-400); ICU.seen = [...seen].slice(-400); ICU.pullAt = new Date().toISOString();
+  if (!later) { ICU.pullDay = today; if (wide || days >= 42) ICU.wideDay = today; }
+  icuSave();
   return { ok, skip, bad };
 }
 /* Ein Durchgang: erst holen (damit Erledigtes nicht erneut als Workout geschickt wird), dann Kalender abgleichen */
@@ -4476,8 +4504,8 @@ async function icuSync(opt) {
   if (!icuOn() || icuBusy || !PLAN || !canAuto()) return;
   icuBusy = true; icuStatus('Synchronisiere mit intervals.icu …');
   try {
-    const p = await icuPull(opt.days, opt.refetch);
-    if (p.ok) { replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
+    const m0 = JSON.stringify(ICU.miss || []), p = await icuPull(opt.days, opt.refetch, opt.loud);
+    if (p.ok || JSON.stringify(ICU.miss || []) !== m0) { replan(); if (!document.activeElement || !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) route(true); }
     const q = await icuPush(opt.force);
     ICU.err = ''; icuSave();
     const parts = [];
@@ -4682,9 +4710,9 @@ function viewCal() {
       const date = E.addD(ws, k), d = dayMap[date] || { date, d: k, sessions: [], acts: null, past: date < today, rest: false };
       const inM = date >= first && date <= last;
       const chips = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="chip sp-${s.sport}${s.weekKey ? ' key' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" title="${esc(s.title)}${c ? ' – ' + (c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht') : ''}"><span class="cl">${c ? `<b class="st-${c.st}">${CMPI[c.st]}</b> ` : ''}${s.weekKey ? '★' : ''}${s.sport === 'rad' ? 'R' : s.sport === 'lauf' ? 'L' : s.sport === 'kraft' ? 'K' : '🏁'}</span><span class="ct">${esc(shortT(s))}</span><span class="cm">${s.min ? H(s.min) : ''}</span></button>`; }).join('');
-      const al = d.acts || actsBy[date] || [];
+      const al = actsBy[date] || [];
       if (inM) { planMin += d.sessions.filter(x => x.sport === 'rad').reduce((a, x) => a + (x.min || 0), 0); planOth += d.sessions.filter(x => x.sport === 'lauf' || x.sport === 'kraft').reduce((a, x) => a + (x.min || 0), 0); doneMin += al.filter(a => a.sport === 'rad').reduce((a, x) => a + x.dur / 60, 0); }
-      const acts = al.filter(a => !a.plan).map(a => `<button class="chip done" data-aid="${esc(a.id)}"><span class="cl">✓</span><span class="ct">${SPN[a.sport] || ''}</span><span class="cm">${H(a.dur / 60)}</span></button>`).join('');
+      const acts = openActs(date, d.sessions).map(a => `<button class="chip done sp-${esc(a.sport)}" data-aid="${esc(a.id)}" title="${esc(a.plan ? a.plan.title : actName(a))}"><span class="cl">✓${({ rad: ' R', lauf: ' L', kraft: ' K' })[a.sport] || ''}</span><span class="ct">${esc(a.plan && a.plan.title && a.sport !== 'kraft' ? shortT(a.plan) : SPN[a.sport] || '')}</span><span class="cm">${H(a.dur / 60)}</span></button>`).join('');
       const dd = E.pD(date);
       return `<div class="cc${date === today ? ' today' : ''}${d.past ? ' past' : ''}${inM ? '' : ' out'}"><div class="cd">${dd.getDate()}.${!d.past && dayMap[date] ? `<button class="cplus" data-act="dayadj" data-date="${date}" aria-label="Tag anpassen oder Termin eintragen">+</button>` : ''}</div>${chips}${acts}${d.rest && !chips ? '<span class="rest">Ruhe</span>' : ''}</div>`;
     }).join('');
@@ -4693,6 +4721,7 @@ function viewCal() {
   }
   return `<div class="calnav"><button class="btn" data-act="calprev" aria-label="Vorheriger Monat">‹</button><h1>${MONL[mo]} ${y}</h1><button class="btn" data-act="calnext" aria-label="Nächster Monat">›</button>${calOff ? '<button class="btn sm" data-act="calnow">Heute</button>' : ''}</div>
   <div class="mut small" style="margin:-4px 0 10px">Geplant ${H(planMin)} h Rad / ${H(planOth)} h Sonstiges${doneMin ? ` · Rad erledigt ${H(doneMin)} h` : ''} · ★ = Schlüsseleinheit der Woche · <b class="st-ok">✓</b> im Ziel · <b class="st-dev">(✓)</b> abweichend · <b class="st-miss">✗</b> nicht gemacht</div>
+  ${missBox()}
   <div class="legend">${Object.keys(E.PHASE).map(k => `<span class="tag ph-${E.PHASE[k].c}">${E.PHASE[k].n}</span>`).join('')}<span class="tag sp-rad">R Rad</span><span class="tag sp-lauf">L Lauf</span><span class="tag sp-kraft">K Kraft</span></div>
   <div class="cal"><div class="cw chead"><div></div><div class="cg">${head}</div></div>${rows}</div>
   <details class="card planrules"><summary><strong>So plant die App</strong> – wie die Workouts zustande kommen</summary>${planRulesHtml()}</details>`;
@@ -4740,7 +4769,7 @@ function viewProgress() {
   if (!PLAN) return '<p>Kein Plan.</p>';
   const h = PLAN.hist, tsb = h.ctl - h.atl;
   const ftp = +S.profile.ftp;
-  const list = ACTS.slice().sort((a, b) => b.start - a.start).slice(0, 40);
+  const list = ACTS.slice().sort((a, b) => b.start - a.start).slice(0, actAll ? undefined : 40);
   const forms = (PLAN.goalForms || []).map(x => `<li><strong>${esc(x.g.name)}</strong> (${esc(x.g.prio)}): erwartete Form am Start ${x.form == null ? '–' : (x.form > 0 ? '+' : '') + Math.round(x.form)}</li>`).join('');
   const sync = SA ? (icuOn() ? `intervals.icu aktiv${ICU.pullAt ? ' · zuletzt geholt ' + new Date(ICU.pullAt).toLocaleString('de-DE', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : ''} <button class="btn sm" data-act="icusync">Jetzt holen</button>` : `keine – <a href="#einstellungen">intervals.icu verbinden</a>`) : 'keine (nur Datei-Upload)';
   return `
@@ -4759,8 +4788,9 @@ function viewProgress() {
   <div class="legend"><span class="tag" style="--c:var(--ink)">Fitness (CTL)</span><span class="tag" style="--c:var(--kraft)">Ermüdung (ATL)</span><span class="tag" style="--c:var(--acc)">Form (TSB)</span></div>
   ${forms ? `<ul class="refs">${forms}</ul>` : ''}
   <h2 style="font-size:28px;margin:22px 0 8px">Aktivitäten</h2>
+  ${missBox()}
   ${list.length ? `<table class="acts"><thead><tr><th>Datum</th><th>Art</th><th class="r">Dauer</th><th class="r">TSS</th><th class="r">NP / IF</th><th>Plan</th></tr></thead><tbody>
-  ${list.map(a => `<tr class="arow sp-${a.sport}" data-aid="${esc(a.id)}"><td class="ad">${dfmt(a.date)}</td><td class="an">${a.name ? esc(a.name) : SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r at">${H(a.dur / 60)}<span class="mu"> h</span></td><td class="r as">${a.tss}<span class="mu"> TSS</span></td><td class="r ap${a.np ? '' : ' none'}">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td class="apl">${a.plan ? '✓ ' + esc(a.plan.title) : a.ask ? '<span class="mut">Entscheidung offen</span>' : a.extra ? `<span class="mut">zusätzlich${a.keepPlan ? ', Plan unverändert' : ''}</span>` : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
+  ${list.map(a => `<tr class="arow sp-${a.sport}" data-aid="${esc(a.id)}"><td class="ad">${dfmt(a.date)}</td><td class="an">${a.name ? esc(a.name) : SPN[a.sport] || 'Aktivität'}${a.unreliable ? ' ⚠' : ''}</td><td class="r at">${H(a.dur / 60)}<span class="mu"> h</span></td><td class="r as">${a.tss}<span class="mu"> TSS</span></td><td class="r ap${a.np ? '' : ' none'}">${a.np ? a.np + ' W / ' + a.IF.toFixed(2) : '–'}</td><td class="apl">${a.plan ? '✓ ' + esc(a.plan.title) : a.ask ? '<span class="mut">Entscheidung offen</span>' : a.extra ? `<span class="mut">zusätzlich${a.keepPlan ? ', Plan unverändert' : ''}</span>` : '<span class="mut">ungeplant</span>'}</td></tr>`).join('')}</tbody></table>${ACTS.length > list.length ? `<div class="row"><button class="btn" data-act="actall">Alle ${ACTS.length} Aktivitäten zeigen (${ACTS.length - list.length} ältere)</button></div>` : ''}` : '<p class="mut">Noch keine Aktivitäten hochgeladen.</p>'}`;
 }
 let roF = null;
 function drawFit() {
@@ -5499,6 +5529,8 @@ document.addEventListener('click', e => {
   else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
   else if (a === 'ftpok') { const v = +b.dataset.v; setFtp(v, b.dataset.basis, b.dataset.aid); closeDlg(); save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
+  else if (a === 'actall') { actAll = true; route(true); }
+  else if (a === 'icuhide') { ICU.dup = (ICU.dup || []).concat((ICU.miss || []).map(m => m.id)).slice(-400); ICU.miss = []; icuSave(); route(true); }
   else if (a === 'icusave') icuConnect();
   else if (a === 'icuseed') icuSeed();
   else if (a === 'icusync') icuSync({ loud: true, force: true });
