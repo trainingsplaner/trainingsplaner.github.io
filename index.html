@@ -2478,7 +2478,7 @@ function zip(files) {
 }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9ÄÖÜäöüß _.-]/g, '').replace(/\s+/g, ' ').trim(); }
 
-const API = { ciAdjust, anchorFrom, checkPlan, dayInfo, wkNo, moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testNews, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
+const API = { attachActs, ciAdjust, anchorFrom, checkPlan, dayInfo, wkNo, moveSess, mvOk, mvSig, compliance, combineActs, mergeRides, PLANVER, EXI, strengthText, KRAFT_MIN, planUse, bikeForRun, easyRunSess, subVal, runHr, runPace, runTgt, ciState, longIntense, expectOf, slotNote, needMin, RUNQ, runSubOk, hardDay, runSteps, effort, envOf, ENVN, BESTW, bestCands, fixLoads, provesFtp, testNews, testDue, wUse, isFtpTest, normAct, cpTrain, RUNTEST, daysFor, idealFrom, LIB, RUN, strengthPlan, libGroup, libPreview, keyList, history, eftp, isWinter, APP_URL, planStart, defaultState, buildSeason, planWeek, planAll, toZwo, toICS, zip, describe, safeName, REF, PHASE, BIKE, DOW, DOWL, fmtH, fmtPace, paceSec, addD, monday, fD, pD, diffDays, weekAvailMin };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.EP = API;
 })(this);
 
@@ -3021,7 +3021,7 @@ const SPORT = { rad: 'Rad', gravel: 'Gravel', lauf: 'Lauf' };
 const SPN = { rad: 'Rad', lauf: 'Lauf', kraft: 'Kraft', sonst: 'Aktivität' };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 2600); }
-const APP_VERSION = '29.12.2026';
+const APP_VERSION = '29.12.2026 b';
 function setSync(t) { $('#sync').textContent = t + ' · Version ' + APP_VERSION; }
 /* Knopf „Synchronisieren“ oben neben Name und Version – nur sichtbar, solange die App nicht synchronisiert ist */
 function syncBtn(on) { const b = $('#syncbtn'), l = $('#sync'); if (b) b.hidden = !on; if (l) l.classList.toggle('open', !!on); }
@@ -3034,7 +3034,7 @@ function merge(base, x) { if (!x || typeof x !== 'object') return base; for (con
    ersten Abgleich irgendetwas speicherte (z. B. Startwerte aus intervals.icu), war dadurch „neuer“ und überschrieb Check-ins,
    Tausche und Verfügbarkeit der anderen Geräte. Jetzt hat jedes Feld (bei Sammlungen jeder Eintrag) einen eigenen Zeitstempel
    in S.ts; beim Zusammenführen gewinnt je Feld der neuere Wert. Ältere Stände ohne S.ts gelten mit ihrem S.updated (bzw. ts0). */
-const MAPK = ['profile', 'prefs', 'commute', 'checkins', 'planLog', 'subs', 'exceptions', 'weekAvail', 'dayPlan'];
+const MAPK = ['profile', 'prefs', 'commute', 'checkins', 'planLog', 'subs', 'exceptions', 'weekAvail', 'dayPlan', 'planArch'];
 const NOSYNC = new Set(['updated', 'ts', 'ts0']);
 let BASE = null;   // Stand beim letzten Speichern/Abgleich – Unterschiede dazu sind eigene Änderungen
 const isMap = (k, v) => MAPK.includes(k) && v && typeof v === 'object' && !Array.isArray(v);
@@ -3322,12 +3322,21 @@ function replan() {
 try { localStorage.removeItem('tp-planchg'); } catch (e) { }   // Hinweise aus der Zeit vor der Rückfrage (bis 16.12.2026)
 let FRESH = false, PLANCHG = (() => { try { const c = JSON.parse(localStorage.getItem('tp-planchg2') || 'null'); return c && c.date === today ? c : null; } catch (e) { return null; } })();
 const cleanSess = ss => (ss || []).filter(x => x.sport !== 'event').map(x => { const c = JSON.parse(JSON.stringify(x)); delete c.matched; delete c.more; delete c.frozen; delete c.id; return c; });
+const ARCHF = ['sport', 'type', 'title', 'min', 'tss', 'IF', 'key', 'keyIF', 'weekKey', 'tail', 'merged', 'subFromType', 'tz'];   // alles, was Zuordnung und Bewertung brauchen
+const archSess = s => { const o = {}; ARCHF.forEach(f => { if (s[f] != null) o[f] = plain(s[f]); }); return o; };
+/* Vergangene Tage vor der laufenden Woche: geplante Einheiten aus dem gespeicherten Tagesplan, genauso zugeordnet und bewertet wie damals in der Woche.
+   Rechnet auf Kopien – an Plan und Aktivitäten ändert sich nichts. */
+function pastSess(date) {
+  if (date >= today) return []; const l = [(S.dayPlan || {})[date], (S.planArch || {})[date]].find(Array.isArray); if (!l || !l.length) return [];
+  const d = { date, sessions: l.map((x, i) => Object.assign(plain(x), { id: 'p' + date + '_' + i, date })) };
+  E.attachActs([{ days: [d] }], ACTS.filter(a => a.date === date).map(a => Object.assign({}, a))); return d.sessions;
+}
 /* Minuten je Sportart: gleich bei nur zusammengeführten Einheiten (z. B. Schlüsseleinheit + Locker weiterfahren als ein Workout) */
 const daySport = ss => JSON.stringify(['rad', 'lauf', 'kraft'].map(sp => (ss || []).filter(x => x.sport === sp).reduce((t, x) => t + (+x.min || 0), 0)));
 const daySum = ss => (ss || []).filter(x => x.sport !== 'event').map(x => x.title + ' ' + H(x.min) + ' h').join(' + ') || 'frei';
 /* jüngster Zeitstempel aller Planungs-Eingaben: Einstellungsfelder (ohne gespeicherte Tagespläne) und Aktivitäten */
 function inputStamp() {
-  let m = ''; Object.keys(S.ts || {}).forEach(k => { if (!k.startsWith('dayPlan/') && S.ts[k] > m) m = S.ts[k]; });
+  let m = ''; Object.keys(S.ts || {}).forEach(k => { if (!/^(dayPlan|planArch)\//.test(k) && S.ts[k] > m) m = S.ts[k]; });
   ACTS.forEach(a => { const t = Math.max(+a.edited || 0, +a.fe || 0); if (t > 1e12) { const iso = new Date(t).toISOString(); if (iso > m) m = iso; } });
   return m || S.ts0 || S.updated || new Date().toISOString();
 }
@@ -3369,6 +3378,13 @@ function keepDays() {
   const ak = 'at:' + wp.week.start; if (S.dayPlan[ak] !== today) { S.dayPlan[ak] = today; stp(ak); n++; }
   const nk = 'n:' + wp.week.start, nb = wp.baseNotes || [];
   if (JSON.stringify(S.dayPlan[nk] || null) !== JSON.stringify(nb)) { S.dayPlan[nk] = nb; stp(nk); n++; }
+  /* Archiv (29.12.2026 b): Was an vergangenen Tagen geplant war, bleibt dauerhaft in Kurzform – sonst verlöre der Kalender nach 35 Tagen die Bewertung. Eigene
+     Sammlung, damit die Planung (dayPlan, nur 35 Tage) unverändert rechnet. Zeitstempel vom Tagesplan, nie „jetzt“. */
+  const ws0 = E.monday(today); Object.keys(S.dayPlan).forEach(k => {
+    if (!/^\d{4}-\d\d-\d\d$/.test(k) || k >= ws0 || !Array.isArray(S.dayPlan[k])) return;
+    const p = 'planArch/' + k, t = S.ts['dayPlan/' + k] || inp; S.planArch = S.planArch || {}; if (S.planArch[k] && (S.ts[p] || '') >= t) return;
+    S.planArch[k] = S.dayPlan[k].map(archSess); S.ts[p] = t; n++;
+  });
   const lim = E.addD(today, -35); Object.keys(S.dayPlan).forEach(k => { if (k.replace(/^(n|at|v|t|dec|fix):/, '') < lim) { delete S.dayPlan[k]; S.ts['dayPlan/' + k] = now; n++; } });
   if (n) { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { } if (SA) { if (STORE) STORE.changed(); } else { clearTimeout(saveTimer); saveTimer = setTimeout(pushDb, 1500); gdSoon(); } }
   if (chg.length) { PLANCHG = { date: today, at: now, items: chg.concat(PLANCHG && PLANCHG.items ? PLANCHG.items.filter(o => !chg.some(c => c.date === o.date)) : []) }; try { localStorage.setItem('tp-planchg2', JSON.stringify(PLANCHG)); } catch (e) { } }
@@ -3707,6 +3723,16 @@ function cmpOf(s, date) { return E.compliance(s, actOf(s), date || s.date, today
 function doneLine(s, c) { const a = actOf(s);
   if (c && c.st === 'miss') return `<span class="dn st-miss">✗ nicht gemacht</span>`;
   return a ? `<span class="dn st-${c ? c.st : 'ok'}">${c && c.st === 'dev' ? '(✓) gemacht, aber abweichend: ' + esc(c.txt) : '✓ erledigt'} · ${H(a.dur / 60)} h · ${a.tss} TSS${a.parts ? ' · ' + a.parts + ' Aktivitäten' : ''}${a.manual ? ' · manuell' : ''}</span>` : ''; }
+/* Einheit aus einer vergangenen Woche: Bewertung mit Grund, Auswertung der Aktivität */
+function openPast(id) {
+  const date = id.slice(1, 11), s = pastSess(date).find(x => x.id === id); if (!s) return;
+  const a = actOf(s), c = cmpOf(s, date), ids = s.matched ? [s.matched, ...(s.more || [])] : [];
+  $('#dlgIn').innerHTML = `<div class="row" style="justify-content:space-between"><span class="tag sp-${s.sport}">${SPN[s.sport] || ''}</span><button class="btn sm" data-act="close">Schließen</button></div>
+    <h2 id="dlgT">${esc(s.title)}</h2><div class="mut">${dayName(date)} · geplant ${H(s.min)} h${s.tss ? ' · ' + s.tss + ' TSS' : ''}${s.IF ? ' · IF ' + s.IF.toFixed(2) : ''}</div>
+    <div class="donebox${c ? ' st-' + c.st : ''}"><p><strong>${!a ? '✗ Nicht gemacht' : c && c.st === 'dev' ? '(✓) Gemacht, aber abweichend' : '✓ Erledigt – im Ziel'}</strong>${a && c && c.st === 'dev' ? ' – ' + esc(c.txt) : ''}${a ? `: ${H(a.dur / 60)} h · ${a.tss} TSS${a.IF ? ' · IF ' + a.IF.toFixed(2) : ''}${a.parts ? ` (${a.parts} Aktivitäten zusammen)` : ''}` : ''}</p>
+    ${ids.length ? `<div class="row">${ids.map((x, i) => `<button class="btn sm" data-aid="${esc(x)}">Auswertung${ids.length > 1 ? ' ' + (i + 1) : ''}</button>`).join('')}</div>` : ''}</div>`;
+  $('#dlg').classList.add('open');
+}
 function doneBox(s) {
   if (s.sport === 'event') return '';
   if (s.matched) {
@@ -4707,17 +4733,17 @@ function viewCal() {
   for (let ws = E.monday(first); ws <= last; ws = E.addD(ws, 7)) {
     const wp = PLAN.weeks.find(x => x.week.start === ws);
     const cells = [0, 1, 2, 3, 4, 5, 6].map(k => {
-      const date = E.addD(ws, k), d = dayMap[date] || { date, d: k, sessions: [], acts: null, past: date < today, rest: false };
+      const date = E.addD(ws, k), d = dayMap[date] || { date, d: k, old: true, sessions: pastSess(date), acts: null, past: date < today, rest: false };
       const inM = date >= first && date <= last;
-      const chips = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="chip sp-${s.sport}${s.weekKey ? ' key' : ''}${c ? ' st-' + c.st : ''}" data-sid="${esc(s.id)}" title="${esc(s.title)}${c ? ' – ' + (c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht') : ''}"><span class="cl">${c ? `<b class="st-${c.st}">${CMPI[c.st]}</b> ` : ''}${s.weekKey ? '★' : ''}${s.sport === 'rad' ? 'R' : s.sport === 'lauf' ? 'L' : s.sport === 'kraft' ? 'K' : '🏁'}</span><span class="ct">${esc(shortT(s))}</span><span class="cm">${s.min ? H(s.min) : ''}</span></button>`; }).join('');
+      const chips = d.sessions.map(s => { const c = cmpOf(s, d.date); return `<button class="chip sp-${s.sport}${s.weekKey ? ' key' : ''}${c ? ' st-' + c.st : ''}" ${d.old ? 'data-act="pastses" data-id' : 'data-sid'}="${esc(s.id)}" data-acts="${esc([s.matched, ...(s.more || [])].filter(Boolean).join(' '))}" title="${esc(s.title)}${c ? ' – ' + (c.st === 'ok' ? 'im Ziel' : c.st === 'dev' ? 'abweichend' : 'nicht gemacht') : ''}"><span class="cl">${c ? `<b class="st-${c.st}">${CMPI[c.st]}</b> ` : ''}${s.weekKey ? '★' : ''}${s.sport === 'rad' ? 'R' : s.sport === 'lauf' ? 'L' : s.sport === 'kraft' ? 'K' : '🏁'}</span><span class="ct">${esc(shortT(s))}</span><span class="cm">${d.old && s.matched ? H(actOf(s).dur / 60) : s.min ? H(s.min) : ''}</span></button>`; }).join('');
       const al = actsBy[date] || [];
       if (inM) { planMin += d.sessions.filter(x => x.sport === 'rad').reduce((a, x) => a + (x.min || 0), 0); planOth += d.sessions.filter(x => x.sport === 'lauf' || x.sport === 'kraft').reduce((a, x) => a + (x.min || 0), 0); doneMin += al.filter(a => a.sport === 'rad').reduce((a, x) => a + x.dur / 60, 0); }
       const acts = openActs(date, d.sessions).map(a => `<button class="chip done sp-${esc(a.sport)}" data-aid="${esc(a.id)}" title="${esc(a.plan ? a.plan.title : actName(a))}"><span class="cl">✓${({ rad: ' R', lauf: ' L', kraft: ' K' })[a.sport] || ''}</span><span class="ct">${esc(a.plan && a.plan.title && a.sport !== 'kraft' ? shortT(a.plan) : SPN[a.sport] || '')}</span><span class="cm">${H(a.dur / 60)}</span></button>`).join('');
       const dd = E.pD(date);
       return `<div class="cc${date === today ? ' today' : ''}${d.past ? ' past' : ''}${inM ? '' : ' out'}"><div class="cd">${dd.getDate()}.${!d.past && dayMap[date] ? `<button class="cplus" data-act="dayadj" data-date="${date}" aria-label="Tag anpassen oder Termin eintragen">+</button>` : ''}</div>${chips}${acts}${d.rest && !chips ? '<span class="rest">Ruhe</span>' : ''}</div>`;
     }).join('');
-    const ph = wp ? E.PHASE[wp.week.phase] : null;
-    rows += `<div class="cw"><div class="cwl ${ph ? 'ph-' + ph.c : ''}"><b>KW ${kw(ws)}</b>${wp ? `<span>${ph.n}</span><span class="mut">${KIND[wp.week.kind] || ''}</span><span class="mut">${H(wp.totals.bike)} h Rad / ${H(wp.totals.run + wp.totals.kraft)} h Sonst.</span>` : '<span class="mut">ohne Plan</span>'}</div><div class="cg">${cells}</div></div>`;
+    const ph = wp ? E.PHASE[wp.week.phase] : null, op = wp ? [] : [0, 1, 2, 3, 4, 5, 6].flatMap(k => pastSess(E.addD(ws, k))), oh = f => H(op.filter(f).reduce((t, s) => t + (+s.min || 0), 0));
+    rows += `<div class="cw"><div class="cwl ${ph ? 'ph-' + ph.c : ''}"><b>KW ${kw(ws)}</b>${wp ? `<span>${ph.n}</span><span class="mut">${KIND[wp.week.kind] || ''}</span><span class="mut">${H(wp.totals.bike)} h Rad / ${H(wp.totals.run + wp.totals.kraft)} h Sonst.</span>` : op.length ? `<span class="mut">${oh(s => s.sport === 'rad')} h Rad / ${oh(s => s.sport !== 'rad')} h Sonst.</span>` : '<span class="mut">ohne Plan</span>'}</div><div class="cg">${cells}</div></div>`;
   }
   return `<div class="calnav"><button class="btn" data-act="calprev" aria-label="Vorheriger Monat">‹</button><h1>${MONL[mo]} ${y}</h1><button class="btn" data-act="calnext" aria-label="Nächster Monat">›</button>${calOff ? '<button class="btn sm" data-act="calnow">Heute</button>' : ''}</div>
   <div class="mut small" style="margin:-4px 0 10px">Geplant ${H(planMin)} h Rad / ${H(planOth)} h Sonstiges${doneMin ? ` · Rad erledigt ${H(doneMin)} h` : ''} · ★ = Schlüsseleinheit der Woche · <b class="st-ok">✓</b> im Ziel · <b class="st-dev">(✓)</b> abweichend · <b class="st-miss">✗</b> nicht gemacht</div>
@@ -5529,6 +5555,7 @@ document.addEventListener('click', e => {
   else if (a === 'delslot') { const snap = JSON.stringify(S), sl = baseArr(b.dataset.b)[+b.dataset.i].slots[+b.dataset.j] || {}, r = `${secName(b)} · ${E.DOWL[+b.dataset.i]}: Zeitfenster entfernt (${sl.tz || ''}, ${+sl.max || 0} min)`; baseArr(b.dataset.b)[+b.dataset.i].slots.splice(+b.dataset.j, 1); route(true); settingChanged(r, snap); }
   else if (a === 'ftpok') { const v = +b.dataset.v; setFtp(v, b.dataset.basis, b.dataset.aid); closeDlg(); save(); route(true); toast('FTP auf ' + v + ' W gesetzt'); }
   else if (a === 'backup') doBackup();
+  else if (a === 'pastses') openPast(b.dataset.id);
   else if (a === 'actall') { actAll = true; route(true); }
   else if (a === 'icuhide') { ICU.dup = (ICU.dup || []).concat((ICU.miss || []).map(m => m.id)).slice(-400); ICU.miss = []; icuSave(); route(true); }
   else if (a === 'icusave') icuConnect();
